@@ -1265,7 +1265,7 @@ class GHOSTSpect(GHOST):
 
         # Interpret/get the necessary calibrations for all input AD objects
         slit = params["slit"]
-        if slit is None:
+        if slit is None and seeing is None:
             slit_list = self.caldb.get_processed_slit(adinputs)
         elif isinstance(slit, list):
             slit_list = [(s, None) for s in slit]
