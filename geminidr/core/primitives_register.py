@@ -492,16 +492,18 @@ class Register(PrimitivesBASE):
             sumvdra = sumvddec = 0
             sumnsamples = 0
             for i in info_list:
-                sumdra += i['dra'] * i['nsamples']
-                sumddec += i['ddec'] * i['nsamples']
-                sumvdra += i['dra_std'] * i['dra_std'] * i['nsamples']
-                sumvddec += i['ddec_std'] * i['ddec_std'] * i['nsamples']
-                sumnsamples += i['nsamples']
+                nsamples = i.get('nsamples', 0)
+                sumdra += i.get('dra', 0.) * nsamples
+                sumddec += i.get('ddec', 0.) * nsamples
+                sumvdra += i.get('dra_std', 0.)**2 * nsamples
+                sumvddec += i.get('ddec_std', 0.)**2 * nsamples
+                sumnsamples += nsamples
+            nsamples = sumnsamples
+            sumnsamples = sumnsamples or 1  # don't divide by 0.
             dra = sumdra / sumnsamples
             ddec = sumddec / sumnsamples
             dra_std = math.sqrt(sumvdra / sumnsamples)
             ddec_std = math.sqrt(sumvddec / sumnsamples)
-            nsamples = sumnsamples
             ad.phu.set("MPE_DRA", dra, comment=self.keyword_comments["MPE_DRA"])
             ad.phu.set("MPE_DRSD", dra_std, comment=self.keyword_comments["MPE_DRSD"])
             ad.phu.set("MPE_DDEC", ddec, comment=self.keyword_comments["MPE_DDEC"])
