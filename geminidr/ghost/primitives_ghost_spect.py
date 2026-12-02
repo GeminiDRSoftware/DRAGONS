@@ -1881,14 +1881,13 @@ class GHOSTSpect(GHOST):
                 log.warning(f"{ad.filename} has more than one extension - "
                             "ignoring")
                 continue
-            if flat is None:
-                if 'FLAT' in ad.tags:
-                    flat = ad
-                    origin = "the input"
-                else:
-                    log.warning(f"{ad.filename}: no flat found - "
-                                "cannot correct for scattered light")
-                    continue
+            if 'FLAT' in ad.tags:
+                flat = ad
+                origin = "the input"
+            elif flat is None:
+                log.warning(f"{ad.filename}: no flat found - "
+                            "cannot correct for scattered light")
+                continue
             res_mode = ad.res_mode()
             xbin, ybin = ad.detector_x_bin(), ad.detector_y_bin()
             arm = GhostArm(arm=ad.arm(), mode=res_mode,
