@@ -1849,14 +1849,8 @@ class GHOSTSpect(GHOST):
             suffix to be added to output files
         skip: bool
             skip primitive entirely?
-        xsampling: int
-            sampling of inter-order light in x (wavelength) direction (unbinned pixels)
-        debug_spline_smoothness: float
-            scaling factor for spline smoothness
-        debug_percentile: float
-            percentile for obtaining inter-order light level
-        debu_avoidance: int
-            number of (unbinned)
+        flat: str or :class:`astrodata.AstroData` or None
+            processed flat to use; if None, the calibration system is invoked
         debug_save_model: bool
             attach scattered light model to output
         """
@@ -1868,7 +1862,12 @@ class GHOSTSpect(GHOST):
             return adinputs
 
         save_model = params["debug_save_model"]
-        flat_list = self.caldb.get_processed_flat(adinputs)
+
+        flat = params["flat"]
+        if flat is None:
+            flat_list = self.caldb.get_processed_flat(adinputs)
+        else:
+            flat_list = (flat, None)
 
         warn_msg = (f"{self.myself()} has not been fully tested. "
                     "It is strongly recommended that you ")

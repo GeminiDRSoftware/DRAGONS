@@ -29,7 +29,6 @@ def makeProcessedFlat(p):
     p.stackFrames(operation='median')
     p.tileArrays()
     p.traceFibers()
-    return
     p.removeScatteredLight()
     p.measureBlaze()
     p.storeProcessedFlat()
