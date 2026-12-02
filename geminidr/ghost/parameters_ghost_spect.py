@@ -165,7 +165,7 @@ class overscanCorrectConfig(parameters_ccd.overscanCorrectConfig):
 class removeScatteredLightConfig(config.Config):
     suffix = config.Field("Filename suffix", str, "_scatteredLightRemoved",
                           optional=True)
-    slitflat = config.Field("Slit viewer flat field",(str, ad),None, optional=True)
+    flat = config.Field("Flat field containing fiber trace",(str, ad),None, optional=True)
     skip = config.Field("Skip removal of scattered light?", bool, True)
     debug_save_model = config.Field("Attach scattered light model to output?",
                                     bool, False)

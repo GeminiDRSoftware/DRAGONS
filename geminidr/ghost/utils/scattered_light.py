@@ -834,7 +834,7 @@ def remove_scattered_light(ad, unill, nseg=None, lam=None,
         f'{nrej} unflagged bad pixels rejected '
         f'({nrej_use} usable, {nrej_ill} illuminated)'
     )
-    log.stdinfo(
+    log.debug(
         f'Scattered light: nseg {ns}, lam {lm:g}, '
         f'robust sigma of normalised residuals {rsig:.2f}, '
         f'{surf.n_active} upper limits active, '
