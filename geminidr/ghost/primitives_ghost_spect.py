@@ -41,6 +41,7 @@ from gempy.gemini import gemini_tools as gt
 
 from .polyfit import GhostArm, Extractor, SlitView
 from .polyfit.polyspect import WaveModel
+from .utils.scattered_light import remove_scattered_light
 
 from .primitives_ghost import GHOST, filename_updater
 
@@ -1866,10 +1867,6 @@ class GHOSTSpect(GHOST):
             log.stdinfo("Not removing scattered light since skip=True")
             return adinputs
 
-        xsampling = params["xsampling"]
-        smoothness = params["debug_spline_smoothness"]
-        percentile = params["debug_percentile"]
-        avoidance = params["debug_avoidance"]
         save_model = params["debug_save_model"]
         flat_list = self.caldb.get_processed_flat(adinputs)
 
@@ -1949,57 +1946,21 @@ class GHOSTSpect(GHOST):
                     x_ix, phi, profiles = resample_slit_profiles_to_detector(
                         profiles, profile_y_microns, x_map[i, j] + nx // 2,
                         detpix_microns=matrices[i, j, 0, 0])
-                    if avoidance >= ybin:
-                        x_ix = np.r_[x_ix, np.arange(x_ix.min() - avoidance // ybin, x_ix.min()),
-                                     np.arange(x_ix.max()+1, x_ix.max() + avoidance // ybin)]
-                        x_ix = np.minimum(np.maximum(x_ix, 0), nx-1)
+                    x_ix = np.minimum(np.maximum(x_ix, 0), nx-1)
                     _slice = (j, x_ix) if extractor.transpose else (x_ix, j)
                     unilluminated[_slice] = False
             print("\n")
 
-            # Mark all pixels outside the topmost/bottommost orders as
-            # illuminated (i.e., do not use in the fit)
-            if arm.arm == "red":
-                for ix, iy in enumerate(unilluminated.argmin(axis=0)):
-                    unilluminated[iy - 256 // ybin:iy, ix] = False
-            for ix, iy in enumerate(unilluminated[::-1].argmin(axis=0)):
-                if iy > 0:
-                    unilluminated[-iy:, ix] = False
-            #        #if arm.arm == "red":
-            #        #    unilluminated[-iy-768//ybin:, ix] = False
-
-            ny, nx = ad[0].shape
-
-            interp_points = []
-            xs = xsampling // xbin
-            y = np.repeat(np.arange(ny)[:, np.newaxis], xs, axis=1)
-            regions, nregions = measurements.label(unilluminated)
-            if ad[0].mask is not None:
-                regions[ad[0].mask > 0] = 0
-            for ix in range(0, nx, xs):
-                _slice = (slice(None), slice(ix, ix+xs))
-                for i in range(1, nregions+1):
-                    points = (regions[_slice] == i)
-                    if points.any():
-                        interp_points.append(
-                            [ix + 0.5 * (xs-1), np.mean(y[points]),
-                             np.percentile(ad[0].data[_slice][points],
-                                           percentile)])
-            interp_points = np.asarray(interp_points).T
-
-            spline = interpolate.SmoothBivariateSpline(
-                *interp_points, bbox=[0, nx-1, 0, ny-1],
-                s=smoothness*interp_points.shape[1])
-            scattered_light = spline(np.arange(nx), np.arange(ny), grid=True).T
-            scattered_light = np.maximum(scattered_light, 0)
+            # Modifies in-place
+            remove_scattered_light(ad, unilluminated, attach_model=save_model)
 
             if save_model:
                 ad_scatt = astrodata.create(ad.phu)
-                ad_scatt.append(scattered_light)
+                ad_scatt.append(ad[0].SCATTER)
+                del ad[0].SCATTER
                 ad_scatt.update_filename(suffix="_scatteredLightModel", strip=True)
                 log.stdinfo(f"Saving scattered light model as {ad_scatt.filename}")
                 ad_scatt.write(overwrite=True)
-            ad[0].subtract(scattered_light)
 
             gt.mark_history(ad, primname=self.myself(), keyword=timestamp_key)
             ad.update_filename(suffix=params["suffix"], strip=True)
