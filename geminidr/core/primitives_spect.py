@@ -686,8 +686,8 @@ class Spect(Resample):
                 if arc_detsec == detsec:
                     m_shift = None
                 else:
-                    m_shift = (models.Shift((ad_detsec.x1 - arc_detsec.x1) / xbin) &
-                               models.Shift((ad_detsec.y1 - arc_detsec.y1) / ybin))
+                    m_shift = (models.Shift((detsec.x1 - arc_detsec.x1) / xbin) &
+                               models.Shift((detsec.y1 - arc_detsec.y1) / ybin))
 
                 # Any failures must be handled in the outer loop processing
                 # ADs, so just set the found transforms to empty and present
