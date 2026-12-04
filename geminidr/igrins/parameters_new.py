@@ -1,7 +1,8 @@
 from gempy.library import config
 from astrodata import AstroData
-from geminidr.core import (parameters_generic, parameters_preprocess,
-                           parameters_spect, parameters_telluric)
+from geminidr.core import (parameters_generic, parameters_nearIR,
+                           parameters_preprocess, parameters_spect,
+                           parameters_telluric)
 
 
 class cleanReadoutConfig(config.Config):
@@ -152,6 +153,11 @@ class flexureCorrectConfig(parameters_generic.calRequirementConfig):
                           optional=True)
     arc = config.ListField("Arc(s) with distortion map", (AstroData, str), None,
                            optional=True, single=True)
+
+
+class makeLampFlatConfig(parameters_nearIR.makeLampFlatConfig):
+    def setDefaults(self):
+        self.memory = 2
 
 
 class makeABConfig(config.Config):
