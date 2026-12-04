@@ -336,7 +336,14 @@ def stop_server():
     tab.
     """
     global _bokeh_server
-    _bokeh_server.io_loop.stop()
+    # This is normally reached from the "/shutdown" request that the browser
+    # sends when the user hits Accept or Abort, and the browser closes its
+    # tab once it gets the response.  Stopping the loop right here can happen
+    # before that response is sent, in which case the request hangs until the
+    # process exits and the tab is left open, showing a "client connection
+    # was lost" message.  Bokeh 3.10 does that.  So, give the response time to
+    # go out before stopping the loop.
+    _bokeh_server.io_loop.call_later(0.5, _bokeh_server.io_loop.stop)
 
 
 def interactive_fitter(visualizer):
