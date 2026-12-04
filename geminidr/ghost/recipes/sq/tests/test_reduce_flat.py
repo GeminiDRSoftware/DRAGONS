@@ -49,9 +49,10 @@ def test_reduce_flat(change_working_dir, input_filename, bias, arm,
         ucals = {"processed_bias": processed_bias,
                  "processed_slitflat": processed_slitflat,
                  "processed_bpm": processed_bpm}
+        uparms = {"removeScatteredLight:skip": True}
         # A slitflat is needed for both traceFibers and measureBlaze
         # and processed_slitflat not recognized as a user_cal
-        p = GHOSTSpect(adinputs, ucals=ucals)
+        p = GHOSTSpect(adinputs, ucals=ucals, uparms=uparms)
         makeProcessedFlat(p)
         assert len(p.streams['main']) == 1
         output_filename = p.streams['main'][0].filename

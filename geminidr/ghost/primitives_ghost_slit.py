@@ -470,6 +470,10 @@ class GHOSTSlit(GHOST):
                 log.warning(f"{msg}; calculations may be in error")
                 sv_flat = None
             else:
+                origin_str = f" (obtained from {origin})" if origin else ""
+                log.stdinfo(f"{ad.filename}: using the slitflat "
+                            f"{slitflat.filename}{origin_str}")
+                log.stdinfo(f"Using slitflat {slitflat.filename} for {ad.filename}")
                 sv_flat = slitflat[0].data
                 # Check the inputs have matching binning and SCI shapes.
                 try:
