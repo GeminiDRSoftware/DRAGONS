@@ -4,6 +4,7 @@ from skimage import draw, transform, util
 from scipy.optimize import least_squares
 from scipy.ndimage import gaussian_filter
 from astropy.modeling import models, fitting, Parameter, Fittable1DModel
+from astropy.stats import sigma_clipped_stats
 
 # pylint: disable=maybe-no-member, too-many-instance-attributes
 
@@ -404,6 +405,14 @@ class SlitView(object):
 
                 slitflat_final = fit_it(slit_model, slit_cutout.flatten(),
                                         slit_cutout.flatten(), maxiter=400)
+
+                # Crude check for signal in slitflat
+                mean_fibre_amplitude = np.mean([getattr(slitflat_final, p).value
+                                                for p in slitflat_final.param_names
+                                                if p.startswith('amplitude')])
+                noise = sigma_clipped_stats(flat_image)[2]
+                if mean_fibre_amplitude < 10 * noise:
+                    raise ValueError("Slitflat fit failed: mean fiber amplitude is too low")
             else:
                 slitflat_final = None
 
