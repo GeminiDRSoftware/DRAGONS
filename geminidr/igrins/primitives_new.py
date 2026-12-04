@@ -745,6 +745,24 @@ class IGRINSNew(IGRINS, Telluric, CrossDispersed):
 
         return adinputs
 
+    def display(self, adinputs=None, **params):
+        log = self.log
+        log.debug(gt.log_message("primitive", self.myself(), "starting"))
+
+        for ad in adinputs:
+            if 'TRANSFRM' in ad.phu.keys():
+                ad_tiled = _tile_up(ad)
+                adoutputs = super().display([ad_tiled], **params)
+
+            elif 'CUTSLITS' in ad.phu.keys():
+                # reasemble the cut slits into a single image for display
+                ad_whole = reassemble_ad(ad)
+                adoutputs = super().display([ad_whole], **params)
+            else:
+                adoutputs = super().display([ad], **params)
+
+        return adoutputs
+
     def distortionCorrect(self, adinputs=None, **params):
         """
         Corrects optical distortion in science frames, using a distortion map
@@ -1623,3 +1641,33 @@ class IGRINSNew(IGRINS, Telluric, CrossDispersed):
                     for filename in ('OH.dat', 'HITRAN.dat')]
         #t = Table.read(os.path.join(lookup_dir, 'telluric_lines_claude.dat'))
         return [wavecal.LineList(os.path.join(lookup_dir, 'telluric_lines_claude.dat'))]
+
+def _tile_up(ad):
+    xlen = ad[0].shape[1]
+    ylen = sum(ext.shape[0] for ext in ad)
+
+    data = np.zeros((ylen, xlen), dtype=ad[0].data.dtype)
+    try:
+        variance = np.zeros((ylen, xlen), dtype=ad[0].variance.dtype)
+    except AttributeError:
+        variance = None
+    try:
+        mask = np.zeros((ylen, xlen), dtype=ad[0].mask.dtype)
+    except AttributeError:
+        mask = None
+
+    y1 = 0
+    for ext in ad:
+        y2 = y1 + ext.shape[0]
+        data[y1:y2, :] = ext.data
+        if variance is not None:
+            variance[y1:y2, :] = ext.variance
+        if mask is not None:
+            mask[y1:y2, :] = ext.mask
+        y1 = y2
+
+    ad_tiled = astrodata.create(ad.phu)
+    ad_tiled.append(ad[0].nddata.__class__(
+        data=data, variance=variance, mask=mask)
+    )
+    return ad_tiled
