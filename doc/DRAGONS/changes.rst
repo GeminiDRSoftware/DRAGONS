@@ -24,6 +24,14 @@ Improvements
   magnitude of the telluric standard, avoiding the need for the user to
   specify this information when fitting the telluric spectrum.
 
+**geminidr.ghost**
+
+* An improved ``removeScatteredLight()`` primitive, developed with Claude AI.
+  This remains turned off by default.
+* The reduction will now exit with an error before attempting to extract the
+  spectra if the processed slitflat has too little signal. This prevents a
+  later crash that lacks a useful error message.
+
 Bug fixes
 ---------
 **geminidr.core**
