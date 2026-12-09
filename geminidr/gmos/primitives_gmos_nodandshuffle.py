@@ -242,7 +242,7 @@ class GMOSNodAndShuffle(GMOS):
                             f"by shifting {shuffle_pixels} pixels")
                 double_flat = deepcopy(flat)
                 for ext in double_flat:
-                    ext.variance[ext.mask & DQ.unilluminated] = 0
+                    ext.variance[(ext.mask & DQ.unilluminated) > 0] = 0
                     ext.data[:-shuffle_pixels] *= ext.data[shuffle_pixels:]
                     ext.variance[:-shuffle_pixels] += ext.variance[shuffle_pixels:]
                     ext.mask[:-shuffle_pixels] = (
@@ -252,7 +252,6 @@ class GMOSNodAndShuffle(GMOS):
             else:
                 log.stdinfo("Using previously-created double flat.")
             ad.divide(double_flat)
-            double_flat.write("double_flat.fits", overwrite=True)
 
             # Update the header and filename, copying QECORR keyword from flat
             ad.phu.set("FLATIM", flat.filename, self.keyword_comments["FLATIM"])
