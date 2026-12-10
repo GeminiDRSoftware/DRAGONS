@@ -86,7 +86,7 @@ class A0Spectrum:
     at requested spectral samplings, converted to air wavelengths if needed"""
     _dict = {}
     _raw_resolution = None
-    bbtemp = 9650
+    bbtemp = 9700
 
     @classmethod
     def spectrum(cls, r=None, in_vacuo=True):
@@ -298,6 +298,9 @@ class TelluricSpectrum:
         -------
         boolean array of masked points
         """
+        if threshold == 0:
+            return np.zeros_like(self.waves, dtype=bool)
+
         start = datetime.now()
         stellar_spectrum = self.lsf.convolve_and_resample(self.waves,
                                                           *A0Spectrum.spectrum(r=r))

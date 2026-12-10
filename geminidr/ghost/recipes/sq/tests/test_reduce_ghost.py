@@ -69,7 +69,8 @@ def test_reduce_ghost(change_working_dir, path_to_inputs, progid, file_dict):
         debundle_outputs = reduce(flat_paths, f"flat_bundle_{progid}", caldb)
         for arm in ("slit", "blue", "red"):
             flat_files = [f for f in debundle_outputs if arm in f]
-            user_pars = None if arm == "slit" else [("traceFibers:smoothing", 6)]
+            user_pars = None if arm == "slit" else [("removeScatteredLight:skip", True),
+                                                    ("traceFibers:smoothing", 6)]
             reduce(flat_files, f"flat_{arm}_{progid}", caldb,
                    caltype="processed_slitflat" if arm == "slit"
                    else "processed_flat", user_pars=user_pars)
@@ -108,7 +109,8 @@ def test_reduce_ghost(change_working_dir, path_to_inputs, progid, file_dict):
                                       caldb)
             for arm in ("slit", "blue", "red"):
                 stdflat_files = [f for f in debundle_outputs if arm in f]
-                user_pars = None if arm == "slit" else [("traceFibers:smoothing", 6)]
+                user_pars = None if arm == "slit" else [("removeScatteredLight:skip", True),
+                                                        ("traceFibers:smoothing", 6)]
                 reduce(stdflat_files, f"stdflat_{arm}_{progid}", caldb,
                        caltype="processed_slitflat" if arm == "slit"
                        else "processed_flat", user_pars=user_pars)
@@ -124,7 +126,8 @@ def test_reduce_ghost(change_working_dir, path_to_inputs, progid, file_dict):
                        "recipe_name": "reduceStandard",
                        "user_pars": [("calculateSensitivity:filename",
                                       os.path.join(path_to_inputs,
-                                                   "gd71_stiswfcnic_004.fits"))]})
+                                                   "gd71_stiswfcnic_004.fits")),
+                                     ("removeScatteredLight:skip", True)]})
             reduce(standard_files, f"stdbias_{arm}_{progid}", caldb, **kwargs)
 
     # BIAS for science: don't need the slit bias
@@ -147,7 +150,8 @@ def test_reduce_ghost(change_working_dir, path_to_inputs, progid, file_dict):
     for arm in ("slit", "blue", "red"):
         science_files = [f for f in debundle_outputs if arm in f]
         kwargs = {"caltype": "processed_slit"} if arm == "slit" else {}
-        user_pars = [("fluxCalibrate:do_cal", "skip")] if arm != "slit" else []
+        user_pars = None if arm == "slit" else [("fluxCalibrate:do_cal", "skip"),
+                                                ("removeScatteredLight:skip", True)]
         reduce(science_files, f"science_{arm}_{progid}", caldb,
                user_pars=user_pars, **kwargs)
 

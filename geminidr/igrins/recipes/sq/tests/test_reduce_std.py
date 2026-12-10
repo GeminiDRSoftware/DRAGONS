@@ -61,12 +61,12 @@ def test_old_make_processed_std(input_files, caldict, change_working_dir, path_t
 @pytest.mark.parametrize('input_files, caldict', STD_INPUTS, indirect=['input_files'])
 def test_make_processed_std(input_files, caldict, change_working_dir, path_to_inputs):
     r = Reduce()
-    r.recipename = "makeStellar"
     r.files = input_files
     # This avoids issues when running locally since test_make_processed_bpm
     # will add the BPM to the caldb
     r.uparms = {'addDQ:static_bpm': None,
-                'attachWavelengthSolution:write_outputs': True}
+                'attachWavelengthSolution:write_outputs': True,
+                'flexureCorrect:skip_primitive': True}
     r.ucals = {k : os.path.join(path_to_inputs, v.replace(".fits", "_dragons.fits"))
                for k, v in caldict.items()}
     with change_working_dir():

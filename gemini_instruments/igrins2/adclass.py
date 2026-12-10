@@ -6,9 +6,11 @@ metadata handling and data descriptors for IGRINS and IGRINS-2 data.
 import datetime
 
 import numpy as np
-import astropy.units as u
+from astropy.table import Table
+
 from astrodata import (astro_data_tag, astro_data_descriptor,
                        returns_list, TagSet)
+from astrodata.fits import ad_to_hdulist
 from gemini_instruments.common import Section
 from ..gemini import AstroDataGemini, use_keyword_if_prepared
 from .. import gmu
@@ -237,12 +239,13 @@ class AstroDataIgrins2(AstroDataGemini):
     def _type_gcal_lamp(self):
         # When flats are processed, they're neither "on" nor "off"
 
-        is_lamp_on = self._check_if_flat_lamp_on()
+        if self.phu.get("OBSTYPE").strip() == "FLAT":
+            is_lamp_on = self._check_if_flat_lamp_on()
 
-        if is_lamp_on:
-            return TagSet(['LAMPON'], blocked_by=['PROCESSED'])
-        else:
-            return TagSet(['LAMPOFF'], blocked_by=['PROCESSED'])
+            if is_lamp_on:
+                return TagSet(['LAMPON'], blocked_by=['PROCESSED'])
+            else:
+                return TagSet(['LAMPOFF'], blocked_by=['PROCESSED'])
 
     @astro_data_tag
     def _tag_sky(self):
@@ -253,10 +256,12 @@ class AstroDataIgrins2(AstroDataGemini):
 
     @astro_data_tag
     def _tag_standard(self):
+        if self.phu.get('PROCSTND'):
+            return TagSet(['STANDARD', 'CAL'])
         if (self.phu.get("OBSTYPE") == "OBJECT" and
                 self.phu.get("OBSCLASS") == "partnerCal" and
                 not "sky" in self.phu.get('OBJECT', '').lower()):
-            return TagSet(['STANDARD', 'CAL'], blocked_by=['SKY', 'CAL'])
+            return TagSet(['STANDARD', 'CAL'])
 
     #@astro_data_tag -- commented out so not run
     def _tag_caltype(self):
@@ -329,7 +334,14 @@ class AstroDataIgrins2(AstroDataGemini):
 
     @astro_data_descriptor
     def band(self):
-        return self.phu.get('FILTER')
+        # return a list only for BUNDLEs to avoid breaking existing code
+        # which expects a single value for band().
+        if self.is_single:
+            return self.hdr.get('FILTER')
+        elif 'BUNDLE' in self.tags:
+            return [ext.hdr.get('FILTER') for ext in self]
+        else:
+            return self.phu.get('FILTER')
 
     @astro_data_descriptor
     @gmu.return_requested_units()
@@ -454,15 +466,54 @@ class AstroDataIgrins2(AstroDataGemini):
             readnoise
         """
         if self.is_single:
+            if self.band() is None:
+                return None
             fowler_samp =self.hdr.get('NSAMP') 
             read_noise_fit = lookup.array_properties.get("read_noise_fit")[self.band()]
-            read_noise = np.polyval(read_noise_fit, 1/fowler_samp)
+            read_noise = float(np.polyval(read_noise_fit, 1/fowler_samp))
         else:
             read_noise = [ext.read_noise() for ext in self]
 
         return read_noise
 
     @astro_data_descriptor
+    def slit_width(self):
+        """
+        Return the slit width in arcseconds.
+        """
+        return 0.33
+
+    @astro_data_descriptor
     def wavelength_band(self):
         """Avoids the round-the-houses calculation of AstroDataGemini"""
         return self.filter_name(pretty=True)
+
+    def write(self, filename=None, overwrite=False):
+        """Hijack the standard method to allow a WAVE-TAB to be written"""
+        if filename is None:
+            if self.path is None:
+                raise ValueError("A filename needs to be specified")
+            filename = self.path
+
+        if all([len(ext.shape) == 1 for ext in self]):
+            # Create a "WAVE" table for each extension
+            for ext in self:
+                waves = ext.wcs(np.arange(ext.nddata.size))
+                axis_name = ext.wcs.output_frame.axes_names[0][:4]
+                wave_tab = Table([waves], names=["WAVELENGTH"])
+                setattr(ext, axis_name, wave_tab)
+
+            hdul = ad_to_hdulist(self)
+            for hdu in hdul:
+                if ((axis_name := hdu.header.get('CTYPE1', '')[:4]) == "WAVE"):
+                    hdu.header['PS1_0'] = axis_name
+                    hdu.header['PS1_1'] = ("WAVELENGTH", "Name of column")
+                    hdu.header['PV1_1'] = hdu.header['EXTVER']
+                    hdu.header['CRPIX1'] = 1
+                    hdu.header['CRVAL1'] = 1
+                    hdu.header['CD1_1'] = 1
+                    hdu.header['CTYPE1'] = f"{axis_name}-TAB"
+        else:
+            hdul = ad_to_hdulist(self)
+
+        hdul.writeto(filename, overwrite=overwrite)
