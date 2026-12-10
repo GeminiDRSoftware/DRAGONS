@@ -644,7 +644,8 @@ class IGRINSNew(IGRINS, Telluric, CrossDispersed):
 
         for ad in adinputs:
             spec_orders = ad.hdr['SPECORDR']
-            sky = 'SKY' in ad.tags
+            # 2D spectra means sky lines, 1D spectra means telluric lines
+            sky = len(ad[0].shape) == 2
             if arc_file is None:
                 linelists = self._get_linelist(ad=ad)
                 ref_waves = np.hstack([l.wavelengths(in_vacuo=in_vacuo, units=u.nm)
