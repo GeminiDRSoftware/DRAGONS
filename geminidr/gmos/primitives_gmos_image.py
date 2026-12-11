@@ -63,7 +63,7 @@ class GMOSImage(GMOS, Image, Photometry):
 
         Parameters
         ----------
-        adinputs : list of :class:`~gemini_instruments.gmos.AstroDataGmos`
+        adinputs : list of :class:`~astrodata_gemini.gmos.AstroDataGmos`
             Science data that contains the shadow of the OIWFS.
 
         contrast : float (range 0-1)
@@ -76,7 +76,7 @@ class GMOSImage(GMOS, Image, Photometry):
 
         Returns
         -------
-        list of :class:`~gemini_instruments.gmos.AstroDataGmos`
+        list of :class:`~astrodata_gemini.gmos.AstroDataGmos`
             Data with updated `.DQ` plane considering the shadow of the OIWFS.
         """
         log = self.log
@@ -325,7 +325,7 @@ class GMOSImage(GMOS, Image, Photometry):
 
         Parameters
         ----------
-        adinputs : list of :class:`~gemini_instruments.gmos.AstroDataGmos`
+        adinputs : list of :class:`~astrodata_gemini.gmos.AstroDataGmos`
             List of images that must contains at least three elements.
 
         subtract_median_image : bool or None
@@ -334,7 +334,7 @@ class GMOSImage(GMOS, Image, Photometry):
 
         Returns
         -------
-        list of :class:`~gemini_instruments.gmos.AstroDataGmos`
+        list of :class:`~astrodata_gemini.gmos.AstroDataGmos`
             Fringe frame. This list contains only one element. The list
             format is maintained so this primitive is consistent with all the
             others.
@@ -357,7 +357,7 @@ class GMOSImage(GMOS, Image, Photometry):
 
         Parameters
         ----------
-        adinputs : list of :class:`~gemini_instruments.gmos.AstroDataGmos`
+        adinputs : list of :class:`~astrodata_gemini.gmos.AstroDataGmos`
             List of images that must contains at least three objects.
 
         suffix : str
@@ -369,7 +369,7 @@ class GMOSImage(GMOS, Image, Photometry):
 
         Returns
         -------
-        adinputs : list of :class:`~gemini_instruments.gmos.AstroDataGmos`
+        adinputs : list of :class:`~astrodata_gemini.gmos.AstroDataGmos`
             Fringe frame. This list contains only one element. The list
             format is maintained so this primitive is consistent with all the
             others.

@@ -30,7 +30,7 @@ def main(args=None):
     parser.add_argument("-d", "--doc", action="store_true",
                         help="show the full docstring")
     parser.add_argument('--adpkg', help='Name of the astrodata instrument '
-                        'package to use if not gemini_instruments')
+                        'package to use if not astrodata_gemini')
     parser.add_argument('--drpkg', help='Name of the DRAGONS instrument '
                         'package to use if not geminidr')
     args = parser.parse_args(args)
