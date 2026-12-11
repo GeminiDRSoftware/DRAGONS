@@ -167,13 +167,11 @@ def test_create_slit_illumination_with_multi_extension_data(ad, change_working_d
             os.path.join(PLOT_PATH, ad.filename.replace(".fits", ".png")))
 
 
-def test_split_mosaic_into_extensions(request):
+def test_split_mosaic_into_extensions(request, astrofaker):
     """
     Tests helper function that split a mosaicked data into several extensions
     based on another multi-extension file that contains gWCS.
     """
-    astrofaker = pytest.importorskip("astrofaker")
-
     ad = astrofaker.create('GMOS-S')
     ad.init_default_extensions(binning=2)
 

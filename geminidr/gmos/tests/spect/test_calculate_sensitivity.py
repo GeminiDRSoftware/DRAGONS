@@ -37,11 +37,9 @@ datasets = [
 # --- Tests -------------------------------------------------------------------
 @pytest.mark.gmosls
 def test_calculate_sensitivity_from_science_equals_one_and_table_equals_one(
-        path_to_outputs):
+        path_to_outputs, astrofaker):
 
     def _create_fake_data():
-        astrofaker = pytest.importorskip('astrofaker')
-
         hdu = fits.ImageHDU()
         hdu.data = np.ones((1000,), dtype=np.float32)
 

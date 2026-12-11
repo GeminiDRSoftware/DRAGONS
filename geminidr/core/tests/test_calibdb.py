@@ -12,20 +12,22 @@ global datalab_idx
 datalab_idx = 1
 
 
-def make_ad(instr='GMOS-N', typ='IMAGE', idx=1):
-    astrofaker = pytest.importorskip('astrofaker')
-    ad = astrofaker.create('NIRI', 'IMAGE')
-    kw_datalab = ad._keyword_for('data_label')
-    kw_obsid = 'OBSID'
-    orig_datalab = f'GN-2021A-Q-1-1-{idx:03}'
-    orig_obsid = "GN-2021A-Q-1-1"
-    ad.phu[kw_datalab] = orig_datalab
-    ad.phu[kw_obsid] = orig_obsid
-    return ad
+@pytest.fixture()
+def make_ad(astrofaker):
+    def _make_ad(instr='GMOS-N', typ='IMAGE', idx=1):
+        ad = astrofaker.create('NIRI', 'IMAGE')
+        kw_datalab = ad._keyword_for('data_label')
+        kw_obsid = 'OBSID'
+        orig_datalab = f'GN-2021A-Q-1-1-{idx:03}'
+        orig_obsid = "GN-2021A-Q-1-1"
+        ad.phu[kw_datalab] = orig_datalab
+        ad.phu[kw_obsid] = orig_obsid
+        return ad
+    return _make_ad
 
 
 @pytest.fixture()
-def ad():
+def ad(make_ad):
     global datalab_idx
     ad = make_ad(instr='NIRI', typ='IMAGE')
     datalab_idx = datalab_idx + 1
@@ -46,7 +48,7 @@ def test_update_datalab(ad, idx=1):
     assert ad.phu[kw_datalab] == orig_datalab + '-SQ-BIAS'
 
 
-def test_set_calibration(ad, monkeypatch):
+def test_set_calibration(ad, monkeypatch, make_ad):
     """
     setCalibration just calls down to the internal caldb.
 
@@ -293,7 +295,7 @@ def test_get_mdf(ad, monkeypatch):
     assert(adinputs_out == adinputs)
 
 
-def test_store_calibration(ad, monkeypatch):
+def test_store_calibration(ad, monkeypatch, make_ad):
     cals1 = [make_ad('GMOS-N', 'IMAGE'), make_ad('GMOS-N', 'IMAGE')]
     cals2 = [make_ad('GMOS-N', 'IMAGE'), make_ad('GMOS-N', 'IMAGE')]
     test_gemini = gemini.Gemini([ad])
@@ -311,7 +313,7 @@ def test_store_calibration(ad, monkeypatch):
     assert(storecal_args[1][1] == 'flat')
 
 
-def test_store_calibration(ad, monkeypatch):
+def test_store_calibration(ad, monkeypatch, make_ad):
     cals1 = [make_ad('GMOS-N', 'IMAGE'), make_ad('GMOS-N', 'IMAGE')]
     cals2 = [make_ad('GMOS-N', 'IMAGE'), make_ad('GMOS-N', 'IMAGE')]
     test_gemini = gemini.Gemini([ad])
@@ -329,7 +331,7 @@ def test_store_calibration(ad, monkeypatch):
     assert(storecal_args[1][1] == 'flat')
 
 
-def test_store_processed_arc(ad, monkeypatch):
+def test_store_processed_arc(ad, monkeypatch, make_ad):
     arc = make_ad(instr='GMOS-N', typ='IMAGE', idx=1)
     test_gemini = gemini.Gemini([ad])
     test_gemini.mode = 'ql'
@@ -349,7 +351,7 @@ def test_store_processed_arc(ad, monkeypatch):
     assert(saved_arc.phu['DATALAB'] == 'GN-2021A-Q-1-1-001-QL-ARC')
 
 
-def test_store_processed_bias(ad, monkeypatch):
+def test_store_processed_bias(ad, monkeypatch, make_ad):
     bias = make_ad(instr='GMOS-N', typ='IMAGE', idx=1)
     test_gemini = gemini.Gemini([ad])
     test_gemini.mode = 'ql'
@@ -369,7 +371,7 @@ def test_store_processed_bias(ad, monkeypatch):
     assert(saved_arc.phu['DATALAB'] == 'GN-2021A-Q-1-1-001-QL-BIAS')
 
 
-def test_store_processed_dark(ad, monkeypatch):
+def test_store_processed_dark(ad, monkeypatch, make_ad):
     dark = make_ad(instr='GMOS-N', typ='IMAGE', idx=1)
     test_gemini = gemini.Gemini([ad])
     test_gemini.mode = 'ql'
@@ -389,7 +391,7 @@ def test_store_processed_dark(ad, monkeypatch):
     assert(saved_arc.phu['DATALAB'] == 'GN-2021A-Q-1-1-001-QL-DARK')
 
 
-def test_store_processed_flat(ad, monkeypatch):
+def test_store_processed_flat(ad, monkeypatch, make_ad):
     flat = make_ad(instr='GMOS-N', typ='IMAGE', idx=1)
     test_gemini = gemini.Gemini([ad])
     test_gemini.mode = 'ql'
@@ -409,7 +411,7 @@ def test_store_processed_flat(ad, monkeypatch):
     assert(saved_arc.phu['DATALAB'] == 'GN-2021A-Q-1-1-001-QL-FLAT')
 
 
-def test_store_processed_fringe(ad, monkeypatch):
+def test_store_processed_fringe(ad, monkeypatch, make_ad):
     frng = make_ad(instr='GMOS-N', typ='IMAGE', idx=1)
     test_gemini = gemini.Gemini([ad])
     test_gemini.mode = 'ql'
@@ -430,7 +432,7 @@ def test_store_processed_fringe(ad, monkeypatch):
     assert(saved_arc.phu['DATALAB'] == 'GN-2021A-Q-1-1-001')
 
 
-def test_store_processed_science(ad, monkeypatch):
+def test_store_processed_science(ad, monkeypatch, make_ad):
     sci = make_ad(instr='GMOS-N', typ='IMAGE', idx=1)
     test_gemini = gemini.Gemini([ad])
     test_gemini.mode = 'ql'
@@ -450,7 +452,7 @@ def test_store_processed_science(ad, monkeypatch):
     assert(sci.phu['DATALAB'] == 'GN-2021A-Q-1-1-001-QL-STACK')
 
 
-def test_store_processed_standard(ad, monkeypatch):
+def test_store_processed_standard(ad, monkeypatch, make_ad):
     std = make_ad(instr='GMOS-N', typ='IMAGE', idx=1)
     test_gemini = gemini.Gemini([ad])
     test_gemini.mode = 'ql'
@@ -470,7 +472,7 @@ def test_store_processed_standard(ad, monkeypatch):
     assert(saved_arc.phu['DATALAB'] == 'GN-2021A-Q-1-1-001-QL-STANDARD')
 
 
-def test_store_processed_slitillum(ad, monkeypatch):
+def test_store_processed_slitillum(ad, monkeypatch, make_ad):
     illum = make_ad(instr='GMOS-N', typ='IMAGE', idx=1)
     illum.phu['MAKESILL'] = '1'
     test_gemini = gemini.Gemini([ad])
@@ -491,7 +493,7 @@ def test_store_processed_slitillum(ad, monkeypatch):
     assert(saved_arc.phu['DATALAB'] == 'GN-2021A-Q-1-1-001-QL-SLITILLUM')
 
 
-def test_store_bpm(ad, monkeypatch):
+def test_store_bpm(ad, monkeypatch, make_ad):
     bpm = make_ad(instr='GMOS-N', typ='IMAGE', idx=1)
     test_gemini = gemini.Gemini([ad])
     test_gemini.mode = 'ql'

@@ -31,7 +31,7 @@ test_datasets = [
 
 # --- Tests -------------------------------------------------------------------
 @pytest.mark.gmosls
-def test_flux_calibration_with_fake_data():
+def test_flux_calibration_with_fake_data(astrofaker):
     """
     Test the :func:`~geminidr.gmos.GMOSSpect.calculateSensitivity` primitive
     by creating a fake spectrum using spectrophotometric data from the look-up
@@ -70,8 +70,6 @@ def test_flux_calibration_with_fake_data():
         return wavelength, flux
 
     def _create_fake_data(object_name):
-        astrofaker = pytest.importorskip('astrofaker')
-
         wavelength, flux = _get_spectrophotometric_data(object_name)
 
         wavecal = {

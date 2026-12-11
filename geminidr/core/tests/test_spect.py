@@ -114,13 +114,13 @@ def test_determine_slit_edges_and_masking():
             raise AssertionError(msg)
 
 
-def test_extract_1d_spectra():
+def test_extract_1d_spectra(astrofaker):
     # Input Parameters ----------------
     width = 200
     height = 100
 
     # Boilerplate code ----------------
-    ad = create_zero_filled_fake_astrodata(height, width)
+    ad = create_zero_filled_fake_astrodata(astrofaker, height, width)
     ad[0].data[height // 2] = 1
     ad[0].APERTURE = get_aperture_table(height, width)
 
@@ -138,7 +138,7 @@ def test_extract_1d_spectra():
     np.testing.assert_allclose(ad_out[0].data, ad[0].data[height // 2], atol=1e-3)
 
 
-def test_extract_1d_spectra_with_sky_lines():
+def test_extract_1d_spectra_with_sky_lines(astrofaker):
     # Input Parameters ----------------
     width = 600
     height = 300
@@ -149,7 +149,7 @@ def test_extract_1d_spectra_with_sky_lines():
     sky = fake_emission_line_spectrum(width, n_lines=20, max_intensity=1, fwhm=2.)
     sky = np.repeat(sky[np.newaxis, :], height, axis=0)
 
-    ad = create_zero_filled_fake_astrodata(height, width)
+    ad = create_zero_filled_fake_astrodata(astrofaker, height, width)
     ad[0].data += sky
     ad[0].data[height // 2] += source_intensity
     ad[0].APERTURE = get_aperture_table(height, width)
@@ -364,7 +364,7 @@ def test_QESpline_optimization():
     np.testing.assert_allclose(real_coeffs, 1. / result.x, atol=0.01)
 
 
-def test_sky_correct_from_slit():
+def test_sky_correct_from_slit(astrofaker):
     # Input Parameters ----------------
     width = 200
     height = 100
@@ -380,7 +380,7 @@ def test_sky_correct_from_slit():
 
     sky = SkyLines(n_sky_lines, width - 1)
 
-    ad = create_zero_filled_fake_astrodata(height, width)
+    ad = create_zero_filled_fake_astrodata(astrofaker, height, width)
     ad[0].data += source
     ad[0].data += sky(ad[0].data, axis=1)
 
@@ -393,7 +393,7 @@ def test_sky_correct_from_slit():
     np.testing.assert_allclose(ad_out[0].data, source, atol=1e-3)
 
 
-def test_sky_correct_from_slit_with_aperture_table():
+def test_sky_correct_from_slit_with_aperture_table(astrofaker):
     # Input Parameters ----------------
     width = 200
     height = 100
@@ -409,7 +409,7 @@ def test_sky_correct_from_slit_with_aperture_table():
 
     sky = SkyLines(n_sky_lines, width - 1)
 
-    ad = create_zero_filled_fake_astrodata(height, width)
+    ad = create_zero_filled_fake_astrodata(astrofaker, height, width)
     ad[0].data += source
     ad[0].data += sky(ad[0].data, axis=1)
     ad[0].APERTURE = get_aperture_table(height, width)
@@ -423,7 +423,7 @@ def test_sky_correct_from_slit_with_aperture_table():
     np.testing.assert_allclose(ad_out[0].data, source, atol=1e-3)
 
 
-def test_sky_correct_from_slit_with_multiple_sources():
+def test_sky_correct_from_slit_with_multiple_sources(astrofaker):
     width = 200
     height = 100
     n_sky_lines = 50
@@ -440,7 +440,7 @@ def test_sky_correct_from_slit_with_multiple_sources():
 
     sky = SkyLines(n_sky_lines, width - 1)
 
-    ad = create_zero_filled_fake_astrodata(height, width)
+    ad = create_zero_filled_fake_astrodata(astrofaker, height, width)
 
     ad[0].data += source
     ad[0].data += sky(ad[0].data, axis=1)
@@ -458,13 +458,13 @@ def test_sky_correct_from_slit_with_multiple_sources():
     np.testing.assert_allclose(ad_out[0].data, source, atol=1e-3)
 
 
-def test_sky_correct_from_slit_negative_beams(caplog):
+def test_sky_correct_from_slit_negative_beams(caplog, astrofaker):
     # Input Parameters ----------------
     width = 200
     height = 100
     np.random.seed(0)
 
-    ad = create_zero_filled_fake_astrodata(height, width)
+    ad = create_zero_filled_fake_astrodata(astrofaker, height, width)
     # We need noise or get_extrema() doesn't work
     ad[0].data += np.random.randn(*ad[0].data.shape)
 
@@ -757,14 +757,14 @@ def test_resample1d_interpolate(gnirs1d, wavescale):
     assert_most_close(waves, adout[0].data, max_miss=2, rtol=1e-5)
 
 
-def test_trace_apertures():
+def test_trace_apertures(astrofaker):
     # Input parameters ----------------
     width = 400
     height = 200
     trace_model_parameters = {'c0': height // 2, 'c1': 5.0, 'c2': -0.5, 'c3': 0.5}
 
     # Boilerplate code ----------------
-    ad = create_zero_filled_fake_astrodata(height, width)
+    ad = create_zero_filled_fake_astrodata(astrofaker, height, width)
     ad[0].data += fake_point_source_spatial_profile(height, width, trace_model_parameters)
     ad[0].APERTURE = get_aperture_table(height, width)
 
@@ -939,7 +939,7 @@ def gnirs1d(request, astrofaker):
     return ad
 
 
-def create_zero_filled_fake_astrodata(height, width):
+def create_zero_filled_fake_astrodata(astrofaker, height, width):
     """
     Helper function to generate a fake astrodata object filled with zeros.
 
@@ -955,8 +955,6 @@ def create_zero_filled_fake_astrodata(height, width):
     AstroData
         Single-extension zero filled object.
     """
-    astrofaker = pytest.importorskip("astrofaker")
-
     data = np.zeros((height, width), dtype=np.float32)
 
     hdu = fits.ImageHDU()
