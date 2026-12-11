@@ -26,7 +26,7 @@ Its basic usage can be printed using the following command::
       --long                Long format for the descriptor value
       --csv                 Format as CSV list.
       --adpkg ADPKG         Name of the astrodata instrument package to useif not
-                            gemini_instruments
+                            astrodata_gemini.
       --debug               Toggle debug mode
           --debug               Toggle debug mode
 

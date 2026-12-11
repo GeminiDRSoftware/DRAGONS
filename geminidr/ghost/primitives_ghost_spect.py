@@ -28,7 +28,7 @@ from importlib import import_module
 import astrodata
 from astrodata import wcs as adwcs
 from astrodata.provenance import add_provenance
-from gemini_instruments.gemini import get_specphot_name
+from astrodata_gemini.gemini import get_specphot_name
 
 from geminidr.core.primitives_spect import Spect
 from geminidr.gemini.lookups import DQ_definitions as DQ

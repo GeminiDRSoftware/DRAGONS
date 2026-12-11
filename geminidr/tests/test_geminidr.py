@@ -6,7 +6,7 @@ from geminidr.gmos.primitives_gmos_longslit import GMOSLongslit
 from recipe_system.reduction.coreReduce import UnrecognizedParameterException
 
 import astrodata
-import gemini_instruments  # needed to initialize instrument support
+import astrodata_gemini  # needed to initialize instrument support
 
 
 @pytest.mark.parametrize('parm, expected',

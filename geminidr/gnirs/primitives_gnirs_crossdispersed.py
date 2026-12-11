@@ -3,7 +3,7 @@
 #
 #                                            primitives_gnirs_crossdispersed.py
 # -----------------------------------------------------------------------------
-import astrodata, gemini_instruments
+import astrodata, astrodata_gemini
 
 from astropy.table import Table
 import numpy as np

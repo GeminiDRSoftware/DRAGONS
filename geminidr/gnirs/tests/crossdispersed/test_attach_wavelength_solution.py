@@ -4,7 +4,7 @@ import os
 import numpy as np
 from astropy.coordinates import SkyCoord
 
-import astrodata, gemini_instruments
+import astrodata, astrodata_gemini
 from geminidr.gnirs.primitives_gnirs_crossdispersed import GNIRSCrossDispersed
 
 

@@ -2,7 +2,7 @@
 import pytest
 
 import astrodata
-import gemini_instruments
+import astrodata_gemini
 
 from astrodata.testing import download_from_archive
 from geminidr.f2.primitives_f2_image import F2Image

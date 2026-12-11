@@ -10,7 +10,7 @@ import pytest
 from itertools import product as cart_product
 
 import astrodata
-import gemini_instruments
+import astrodata_gemini
 
 from astropy.modeling.models import Gaussian1D
 from geminidr.gemini.lookups import DQ_definitions as DQ

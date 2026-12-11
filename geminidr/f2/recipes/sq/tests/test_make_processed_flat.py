@@ -2,7 +2,7 @@ import pytest
 
 import os
 
-import astrodata, gemini_instruments
+import astrodata, astrodata_gemini
 from astrodata.testing import ad_compare, download_from_archive
 
 from recipe_system.reduction.coreReduce import Reduce

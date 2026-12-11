@@ -4,7 +4,7 @@ import io
 import os
 from glob import glob
 
-import astrodata, gemini_instruments
+import astrodata, astrodata_gemini
 import astrodata.testing
 
 from recipe_system import cal_service

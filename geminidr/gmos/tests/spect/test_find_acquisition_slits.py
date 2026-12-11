@@ -4,7 +4,7 @@ import os
 
 from numpy.testing import assert_allclose
 
-import astrodata, gemini_instruments
+import astrodata, astrodata_gemini
 
 from recipe_system.mappers.primitiveMapper import PrimitiveMapper
 

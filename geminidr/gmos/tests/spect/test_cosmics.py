@@ -3,7 +3,7 @@ import pathlib
 import sys
 
 import astrodata
-import gemini_instruments  # noqa
+import astrodata_gemini  # noqa
 import numpy as np
 import pytest
 from astrodata.testing import download_from_archive

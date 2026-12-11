@@ -47,7 +47,7 @@ import time
 from importlib import import_module
 
 import astrodata
-import gemini_instruments
+import astrodata_gemini  # noqa
 
 from astrodata import AstroDataError
 
@@ -100,7 +100,7 @@ def typewalk_argparser():
     parser.add_argument("--adpkg", dest="adpkg", nargs=1, action="store",
                         required=False,
                         help='Name of the astrodata instrument package to use'
-                             'if not gemini_instruments')
+                             'if not astrodata_gemini')
 
     return parser.parse_args()
 

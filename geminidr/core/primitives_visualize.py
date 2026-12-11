@@ -24,7 +24,7 @@ from gwcs.coordinate_frames import Frame2D
 from gwcs.wcs import WCS as gWCS
 
 from geminidr.gemini.lookups import DQ_definitions as DQ
-from gemini_instruments.gmos.pixel_functions import get_bias_level
+from astrodata_gemini.gmos.pixel_functions import get_bias_level
 
 from geminidr import PrimitivesBASE
 from . import parameters_visualize

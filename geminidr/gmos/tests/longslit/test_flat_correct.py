@@ -3,7 +3,7 @@ import pytest
 import os
 import numpy as np
 
-import astrodata, gemini_instruments
+import astrodata, astrodata_gemini
 from geminidr.gmos.primitives_gmos_longslit import GMOSLongslit
 from recipe_system.testing import ref_ad_factory
 

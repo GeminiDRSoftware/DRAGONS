@@ -10,7 +10,7 @@ import pytest
 from pytest import approx
 
 import astrodata
-import gemini_instruments
+import astrodata_gemini
 from geminidr.gnirs.primitives_gnirs_crossdispersed import GNIRSCrossDispersed
 
 # -- Datasets -----------------------------------------------------------------

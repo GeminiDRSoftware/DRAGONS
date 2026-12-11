@@ -3,7 +3,7 @@ import numpy as np
 import pandas as pd
 
 from astropy.table import Table
-import astrodata, gemini_instruments
+import astrodata, astrodata_gemini
 
 from geminidr.igrins.primitives_igrins_spect import get_ref_spectra, get_ref_data
 

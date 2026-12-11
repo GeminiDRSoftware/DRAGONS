@@ -6,7 +6,7 @@ import warnings
 import os
 
 import astrodata
-import gemini_instruments
+import astrodata_gemini
 import numpy as np
 import pytest
 

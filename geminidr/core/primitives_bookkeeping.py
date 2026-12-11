@@ -7,7 +7,7 @@ import os
 from copy import deepcopy
 from itertools import zip_longest
 
-import astrodata, gemini_instruments
+import astrodata, astrodata_gemini
 from astrodata.provenance import clone_provenance, clone_history
 
 from gempy.gemini import gemini_tools as gt

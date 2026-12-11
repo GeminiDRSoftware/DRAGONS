@@ -35,7 +35,7 @@ You can access the basic documentation from the command line by typing:
       --output OUTPUT, -o OUTPUT
                             Name of the output file
       --adpkg ADPKG         Name of the astrodata instrument package to useif not
-                            gemini_instruments
+                            astrodata_gemini.
       --verbose, -v         Toggle verbose mode when using -o
       --debug               Toggle debug mode
 

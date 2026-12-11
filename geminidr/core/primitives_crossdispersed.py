@@ -8,7 +8,7 @@ from copy import deepcopy
 from importlib import import_module
 import os
 
-import astrodata, gemini_instruments
+import astrodata, astrodata_gemini
 from astrodata.utils import Section
 from astrodata.provenance import add_provenance
 

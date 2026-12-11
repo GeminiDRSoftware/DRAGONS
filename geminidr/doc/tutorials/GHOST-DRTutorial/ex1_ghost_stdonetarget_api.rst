@@ -82,7 +82,7 @@ Importing libraries
     import os
 
     import astrodata
-    import gemini_instruments
+    import astrodata_gemini
     from recipe_system.reduction.coreReduce import Reduce
     from gempy.adlibrary import dataselect
 
@@ -1005,7 +1005,7 @@ object, you can do this within a python session as follows:
 
 ::
 
-  import astrodata, gemini_instruments
+  import astrodata, astrodata_gemini
   from gempy.library.spectral import Spek1D
   ad = astrodata.open("S20230416S0079_blue001_full.fits")
   spectrum1d = Spek1D(ad[0]).asSpectrum()

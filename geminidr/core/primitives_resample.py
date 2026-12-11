@@ -10,7 +10,7 @@ import numpy as np
 from astropy.modeling import models, Model
 from gwcs.wcs import WCS as gWCS
 
-import astrodata, gemini_instruments
+import astrodata, astrodata_gemini
 
 from gempy.gemini import gemini_tools as gt
 from gempy.library import transform

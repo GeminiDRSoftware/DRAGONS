@@ -5,7 +5,7 @@ This utility plots the psf, radial profile and encircled energy profile
 
 import sys
 import astrodata
-import gemini_instruments
+import astrodata_gemini  # noqa
 import numpy as np
 import math
 import matplotlib.pyplot as plt

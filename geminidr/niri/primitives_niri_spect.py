@@ -10,7 +10,7 @@ from importlib import import_module
 
 from geminidr.core import Telluric
 from gempy.library import wavecal
-from gemini_instruments.niri import lookup
+from astrodata_gemini.niri import lookup
 from recipe_system.utils.decorators import parameter_override, capture_provenance
 
 from .primitives_niri import NIRI

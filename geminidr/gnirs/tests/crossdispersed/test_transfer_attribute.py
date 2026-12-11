@@ -5,7 +5,7 @@ Unit tests for transferAttribute for GNIRS XD
 import pytest
 from pytest import approx
 
-import astrodata, gemini_instruments
+import astrodata, astrodata_gemini
 from astrodata.testing import download_from_archive
 from geminidr.gnirs.primitives_gnirs_crossdispersed import GNIRSCrossDispersed
 

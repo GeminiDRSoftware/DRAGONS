@@ -9,12 +9,12 @@ from importlib import import_module
 import numpy as np
 from datetime import datetime
 
-from gemini_instruments.gmos.pixel_functions import get_bias_level
+from astrodata_gemini.gmos.pixel_functions import get_bias_level
 from geminidr.core import CCD
 # from gempy.scripts.gmoss_fix_headers import correct_headers
 # from gempy.gemini.eti import gmosaiceti
 from gempy.gemini import gemini_tools as gt
-from gemini_instruments.gmos import lookup as adlookup
+from astrodata_gemini.gmos import lookup as adlookup
 from recipe_system.utils.decorators import parameter_override, capture_provenance
 
 from ..gemini.primitives_gemini import Gemini

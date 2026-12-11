@@ -12,7 +12,7 @@ To run:
 """
 import os
 
-import astrodata, gemini_instruments
+import astrodata, astrodata_gemini
 import pytest
 import logging
 

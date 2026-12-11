@@ -6,7 +6,7 @@ import datetime
 import math
 import numpy as np
 import astrodata
-import gemini_instruments
+import astrodata_gemini
 
 def profile_numpy(data, xcenter, ycenter, bkg, total_flux, max_flux,
                   stamp_size=10):

@@ -6,7 +6,7 @@ import inspect
 import importlib
 
 import astrodata
-import gemini_instruments
+import astrodata_gemini
 import geminidr
 
 from astrodata import AstroDataError

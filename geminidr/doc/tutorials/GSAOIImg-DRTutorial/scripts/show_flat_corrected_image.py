@@ -5,7 +5,7 @@ to be used in the GSAOIIMG-Tutorial.
 """
 
 import astrodata
-import gemini_instruments
+import astrodata_gemini
 import numpy as np
 
 from astropy import visualization

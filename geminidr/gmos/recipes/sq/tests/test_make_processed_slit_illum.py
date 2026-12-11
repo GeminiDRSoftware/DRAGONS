@@ -6,7 +6,7 @@ import os
 import pytest
 
 import astrodata
-import gemini_instruments
+import astrodata_gemini
 import numpy as np
 
 from astrodata.testing import download_from_archive

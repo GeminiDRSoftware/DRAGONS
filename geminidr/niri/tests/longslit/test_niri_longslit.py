@@ -7,7 +7,7 @@ import pytest
 
 import astrodata
 from astrodata.testing import download_from_archive
-import gemini_instruments
+import astrodata_gemini
 from geminidr.niri.primitives_niri_longslit import NIRILongslit
 
 # ---- Tests ------------------------------------------------------------------

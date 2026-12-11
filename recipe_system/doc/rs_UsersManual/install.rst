@@ -221,11 +221,11 @@ Test the installation
 =====================
 
 Start up the Python interpreter and import ``astrodata`` and the
-``gemini_instruments`` packages::
+``astrodata_gemini`` packages::
 
     $ python
     >>> import astrodata
-    >>> import gemini_instruments
+    >>> import astrodata_gemini
 
 If the imports are successful, i.e. no errors show up, exit Python (Ctrl-D).
 

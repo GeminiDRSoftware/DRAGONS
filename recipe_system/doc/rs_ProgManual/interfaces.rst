@@ -375,7 +375,7 @@ Here is what the stdout logging looks like when a primitive is run directly::
              .
           .
        .
-       [<gemini_instruments.gmos.adclass.AstroDataGmos object at 0x11a12d650>]
+       [<astrodata_gemini.gmos.adclass.AstroDataGmos object at 0x11a12d650>]
 
 
 Of interest when running the primitives in this way are the contents of the

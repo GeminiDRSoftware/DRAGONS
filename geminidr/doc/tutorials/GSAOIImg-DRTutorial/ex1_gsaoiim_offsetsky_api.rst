@@ -62,7 +62,7 @@ We first import the necessary modules and classes:
     import glob
 
     import astrodata
-    import gemini_instruments
+    import astrodata_gemini
     from gempy.adlibrary import dataselect
     from recipe_system.reduction.coreReduce import Reduce
 

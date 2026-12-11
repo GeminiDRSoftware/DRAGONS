@@ -4,7 +4,7 @@ import datetime
 
 from astropy.io import fits
 
-import astrodata, gemini_instruments
+import astrodata, astrodata_gemini
 from geminidr.ghost.polyfit.slitview import SlitView
 from geminidr.ghost.lookups import polyfit_lookup
 

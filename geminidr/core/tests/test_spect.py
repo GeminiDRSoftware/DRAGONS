@@ -43,7 +43,7 @@ from gwcs.wcs import WCS as gWCS
 
 from specutils.utils.wcs_utils import air_to_vac
 
-import astrodata, gemini_instruments
+import astrodata, astrodata_gemini
 from astrodata.testing import ad_compare, assert_most_close, download_from_archive
 from gempy.library import astromodels as am
 from gempy.library.config.config import FieldValidationError

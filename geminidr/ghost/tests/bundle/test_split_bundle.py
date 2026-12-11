@@ -8,7 +8,7 @@ import os
 import pytest
 from pytest_dragons.fixtures import *
 
-import astrodata, gemini_instruments
+import astrodata, astrodata_gemini
 from astrodata.testing import download_from_archive
 from astrodata.testing import ad_compare
 

@@ -7,7 +7,7 @@ import shutil
 
 import astrodata
 # noinspection PyUnresolvedReferences
-import gemini_instruments
+import astrodata_gemini
 import geminidr
 from astrodata.testing import download_from_archive
 # I need these when I'm debugging as a standalone pytest

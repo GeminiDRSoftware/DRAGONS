@@ -6,7 +6,7 @@ import xml.etree.ElementTree as et
 from astropy.table import Table
 
 import astrodata
-import gemini_instruments
+import astrodata_gemini
 
 from gempy.utils import logutils
 from recipe_system.reduction.coreReduce import Reduce

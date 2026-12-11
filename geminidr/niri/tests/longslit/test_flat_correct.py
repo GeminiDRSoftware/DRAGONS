@@ -7,7 +7,7 @@ import pytest
 import os
 import numpy as np
 
-import astrodata, gemini_instruments
+import astrodata, astrodata_gemini
 from geminidr.niri.primitives_niri_longslit import NIRILongslit
 from recipe_system.testing import ref_ad_factory
 

@@ -31,7 +31,7 @@ We examine the help on the command line of showpars::
       -v, --version  show program's version number and exit
       -d, --doc      show the full docstring
       --adpkg ADPKG  Name of the astrodata instrument package to use if not
-                     gemini_instruments
+                     astrodata_gemini
       --drpkg DRPKG  Name of the DRAGONS instrument package to use if not geminidr
 
 Two arguments are required: the dataset filename, and the primitive name of

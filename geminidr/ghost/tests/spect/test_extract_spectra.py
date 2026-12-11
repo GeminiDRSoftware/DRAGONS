@@ -1,7 +1,7 @@
 import os
 import pytest
 
-import astrodata, gemini_instruments
+import astrodata, astrodata_gemini
 from geminidr.ghost.primitives_ghost_spect import GHOSTSpect
 
 

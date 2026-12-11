@@ -8,7 +8,7 @@ from copy import deepcopy
 
 import numpy as np
 
-import astrodata, gemini_instruments
+import astrodata, astrodata_gemini
 from erfa.ufunc import ecm06
 from geminidr.gnirs.primitives_gnirs_crossdispersed import GNIRSCrossDispersed
 

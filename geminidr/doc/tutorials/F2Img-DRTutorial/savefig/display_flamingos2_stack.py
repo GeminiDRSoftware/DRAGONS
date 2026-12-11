@@ -5,7 +5,7 @@ Flamingos-2 Tutorial
 """
 
 import astrodata
-import gemini_instruments
+import astrodata_gemini
 import numpy as np
 import os
 

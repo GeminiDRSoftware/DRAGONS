@@ -19,7 +19,7 @@ import pytest
 from scipy.interpolate import BSpline
 
 import astrodata
-import gemini_instruments
+import astrodata_gemini
 
 from astropy import units as u
 from astropy.io import fits

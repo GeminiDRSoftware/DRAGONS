@@ -4,7 +4,7 @@ from itertools import cycle
 
 import numpy as np
 
-import astrodata, gemini_instruments
+import astrodata, astrodata_gemini
 from astrodata.testing import download_from_archive
 from gempy.adlibrary import manipulate_ad as manip
 

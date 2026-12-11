@@ -2,7 +2,7 @@ from copy import deepcopy
 from itertools import count
 import os
 
-import astrodata, gemini_instruments
+import astrodata, astrodata_gemini
 import numpy as np
 import pytest
 from astrodata.testing import ad_compare, download_from_archive

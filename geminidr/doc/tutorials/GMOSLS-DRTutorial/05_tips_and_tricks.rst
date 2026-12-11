@@ -107,7 +107,7 @@ Here is how to plot an extracted spectrum produced by DRAGONS with Python and ma
     import numpy as np
 
     import astrodata
-    import gemini_instruments
+    import astrodata_gemini
 
     ad = astrodata.open('S20171022S0087_1D.fits')
     ad.info()
@@ -138,7 +138,7 @@ do it.
     import matplotlib.pyplot as plt
 
     import astrodata
-    import gemini_instruments
+    import astrodata_gemini
     from gempy.library import astromodels as am
 
     ad = astrodata.open('S20170826S0160_standard.fits')

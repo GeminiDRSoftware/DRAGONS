@@ -11,7 +11,7 @@ import pytest
 from scipy.interpolate import BSpline
 from gwcs import coordinate_frames as cf, WCS as gWCS
 
-import astrodata, gemini_instruments
+import astrodata, astrodata_gemini
 from astrodata.testing import assert_most_close
 
 from astropy.io import fits

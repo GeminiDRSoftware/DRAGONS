@@ -4,7 +4,7 @@ import pytest
 from gempy.utils import logutils
 from gempy.library import astromodels as am
 
-import astrodata, gemini_instruments, geminidr
+import astrodata, astrodata_gemini, geminidr
 from geminidr.gnirs.primitives_gnirs_crossdispersed import GNIRSCrossDispersed
 from geminidr.gnirs.tests.crossdispersed import CREATED_INPUTS_PATH_FOR_TESTS
 

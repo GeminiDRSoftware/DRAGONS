@@ -6,7 +6,7 @@ import logging
 import pytest
 import re
 import astrodata
-import gemini_instruments
+import astrodata_gemini
 
 from astrodata.testing import download_from_archive
 from geminidr.gmos.primitives_gmos_image import GMOSImage

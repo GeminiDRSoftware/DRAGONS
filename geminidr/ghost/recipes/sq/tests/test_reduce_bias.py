@@ -5,7 +5,7 @@ import pytest
 
 from astrodata.testing import ad_compare, download_from_archive
 
-import astrodata, gemini_instruments
+import astrodata, astrodata_gemini
 from geminidr.ghost.primitives_ghost_bundle import GHOSTBundle
 from geminidr.ghost.primitives_ghost_spect import GHOSTSpect
 from geminidr.ghost.recipes.sq.recipes_BIAS import makeProcessedBias

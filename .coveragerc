@@ -1,7 +1,6 @@
 [run]
 source =
    geminidr
-   gemini_instruments
    gempy
    recipe_system
 omit =

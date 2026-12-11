@@ -5,7 +5,7 @@ import numpy as np
 from numpy.testing import assert_allclose
 from astropy.coordinates import SkyCoord
 
-import astrodata, gemini_instruments
+import astrodata, astrodata_gemini
 from astrodata.testing import ad_compare
 from recipe_system.reduction.coreReduce import Reduce
 

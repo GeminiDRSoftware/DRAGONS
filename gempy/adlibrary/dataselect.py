@@ -6,7 +6,7 @@ from importlib import import_module
 import numpy as np
 
 import astrodata
-import gemini_instruments
+import astrodata_gemini
 
 
 def isclose(a, b, rel_tol=1e-02, abs_tol=0.0):

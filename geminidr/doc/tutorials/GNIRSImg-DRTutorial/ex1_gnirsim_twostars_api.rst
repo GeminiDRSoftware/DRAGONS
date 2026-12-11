@@ -60,7 +60,7 @@ Importing Libraries
     import glob
 
     import astrodata
-    import gemini_instruments
+    import astrodata_gemini
     from recipe_system.reduction.coreReduce import Reduce
     from gempy.adlibrary import dataselect
 

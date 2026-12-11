@@ -7,7 +7,7 @@ import numpy as np
 import os
 
 import astrodata
-import gemini_instruments
+import astrodata_gemini
 from gempy.library import astromodels as am
 import pytest
 

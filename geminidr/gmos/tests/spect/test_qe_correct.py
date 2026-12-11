@@ -38,7 +38,7 @@ import os
 import pytest
 
 import astrodata
-import gemini_instruments
+import astrodata_gemini
 
 from astropy import modeling
 from geminidr.gmos import primitives_gmos_longslit

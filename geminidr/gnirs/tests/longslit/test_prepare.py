@@ -1,7 +1,7 @@
 import pytest
 
 import numpy as np
-import astrodata, gemini_instruments
+import astrodata, astrodata_gemini
 from astrodata.testing import download_from_archive
 from geminidr.gnirs.primitives_gnirs_longslit import GNIRSLongslit
 

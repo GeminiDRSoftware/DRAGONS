@@ -7,7 +7,7 @@ from argparse import ArgumentParser
 from argparse import RawDescriptionHelpFormatter
 
 import astrodata
-import gemini_instruments
+import astrodata_gemini
 
 from .reduceActions import PosArgAction, UploadArgumentAction
 from .reduceActions import BooleanAction

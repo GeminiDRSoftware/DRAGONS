@@ -4,7 +4,7 @@ import argparse
 import sys
 
 import astrodata
-import gemini_instruments
+import astrodata_gemini
 
 from gempy.adlibrary import plotting
 

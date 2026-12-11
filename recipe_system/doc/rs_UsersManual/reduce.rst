@@ -42,7 +42,7 @@ match recipe will be used with the best match primitive set.  The required
 processed calibrations will be fetched from the :ref:`caldb`.
 
 The system defaults to using the Gemini Astrodata configuration package and
-the Gemini data reduction package, ``gemini_instruments`` and ``geminidr``,
+the Gemini data reduction package, ``astrodata_gemini`` and ``geminidr``,
 respectively.
 
 
@@ -187,7 +187,7 @@ Configuration Switches and Options
     Specify an external AstroData configuration package. This is used for
     non-Gemini instruments or during development of a new Gemini instrument.
     The package must be importable.  The default AstroData configuration
-    package is ``gemini_instruments`` and it is distributed with DRAGONS.
+    package is ``astrodata_gemini`` and it is distributed with DRAGONS.
 
     E.g., ``--adpkg scorpio_instruments``
 

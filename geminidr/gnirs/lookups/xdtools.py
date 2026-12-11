@@ -3,7 +3,7 @@
 
 from astropy.modeling import models
 
-from gemini_instruments.gnirs import lookup
+from astrodata_gemini.gnirs import lookup
 
 
 def initial_wave_models(ad):

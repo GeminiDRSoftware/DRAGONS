@@ -4,7 +4,7 @@
 import sys
 from optparse import OptionParser
 
-import astrodata, gemini_instruments
+import astrodata, astrodata_gemini
 from astrodata.provenance import provenance_summary
 
 

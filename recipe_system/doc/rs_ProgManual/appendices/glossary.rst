@@ -27,7 +27,7 @@ Glossary
       E.g., ``ad.gain()``
 
   DRAGONS
-      A suite of packages comprising ``astrodata``, ``gemini_instruments``, the
+      A suite of packages comprising ``astrodata``, ``astrodata_gemini``, the
       ``recipe_system`` and ``gempy``, all of which provide the full functionality
       needed to run recipe pipelines on observational datasets.
 

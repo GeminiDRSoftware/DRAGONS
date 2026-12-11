@@ -12,7 +12,7 @@ from gempy.library import astrotools as at
 from recipe_system.utils.decorators import (parameter_override,
                                             capture_provenance)
 from geminidr.gemini.lookups import DQ_definitions as DQ
-from gemini_instruments.f2.lookup import dispersion_offset_mask
+from astrodata_gemini.f2.lookup import dispersion_offset_mask
 
 from . import parameters_f2_longslit
 from geminidr.core.primitives_longslit import Longslit

@@ -57,7 +57,7 @@ import datetime
 import numpy as np
 
 import astrodata
-import gemini_instruments
+import astrodata_gemini
 
 # -----------------------
 def bpmify(ad):

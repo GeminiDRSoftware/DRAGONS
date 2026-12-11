@@ -15,7 +15,7 @@ from gwcs import coordinate_frames as cf
 from gempy.gemini import gemini_tools as gt
 from gempy.library import transform
 from gempy.library.nddops import NDStacker
-from gemini_instruments.gmu import detsec_to_pixels
+from astrodata_gemini.gmu import detsec_to_pixels
 
 from geminidr.core import Image, Photometry
 from .primitives_gmos import GMOS

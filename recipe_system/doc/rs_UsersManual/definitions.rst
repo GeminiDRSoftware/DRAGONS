@@ -39,7 +39,7 @@ attempts to identify the data.
 The tags associated with the dataset are compared to tags included in
 recipes and in primitive classes.  The best match wins the selection process.
 
-For Gemini instruments, the AstroData configurations are found in the ``gemini_instruments`` package.  This is set as the default. Which
+For Gemini instruments, the AstroData configurations are found in the ``astrodata_gemini`` package.  This is set as the default. Which
 configuration package to use can be configured on the ``reduce`` command line
 or in the ``Reduce`` class.
 

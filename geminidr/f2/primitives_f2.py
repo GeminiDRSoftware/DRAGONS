@@ -11,7 +11,7 @@ from gempy.adlibrary.manipulate_ad import remove_single_length_dimension
 from geminidr.core import NearIR
 from geminidr.gemini.primitives_gemini import Gemini
 from . import parameters_f2
-from gemini_instruments.f2 import lookup as adlookup
+from astrodata_gemini.f2 import lookup as adlookup
 
 from recipe_system.utils.decorators import parameter_override, capture_provenance
 

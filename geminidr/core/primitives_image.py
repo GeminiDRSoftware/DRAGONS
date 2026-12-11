@@ -13,7 +13,7 @@ from astropy.coordinates import SkyCoord
 from astropy.modeling import models, Model
 from gwcs.wcs import WCS as gWCS
 
-import astrodata, gemini_instruments
+import astrodata, astrodata_gemini
 from astrodata.provenance import add_provenance
 from astrodata import Section
 from astrodata import wcs as adwcs

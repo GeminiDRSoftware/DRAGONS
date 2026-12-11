@@ -11,7 +11,7 @@ from contextlib import suppress
 from functools import partial
 
 import astrodata
-import gemini_instruments  # noqa
+import astrodata_gemini  # noqa
 import matplotlib.pyplot as plt
 import numpy as np
 from astrodata.provenance import add_provenance

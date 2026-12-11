@@ -5,7 +5,7 @@ import argparse
 
 from gempy.gemini import irafcompat
 import astrodata
-import gemini_instruments
+import astrodata_gemini
 
 VERSION = '0.1.0'
 

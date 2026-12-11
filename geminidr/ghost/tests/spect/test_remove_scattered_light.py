@@ -7,7 +7,7 @@ import pytest
 
 import numpy as np
 
-import astrodata, gemini_instruments
+import astrodata, astrodata_gemini
 from astrodata.testing import download_from_archive
 
 from geminidr.ghost.primitives_ghost_bundle import GHOSTBundle

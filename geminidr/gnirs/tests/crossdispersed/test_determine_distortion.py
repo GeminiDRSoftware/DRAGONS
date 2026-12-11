@@ -11,7 +11,7 @@ import numpy as np
 import os
 import pytest
 
-import astrodata, gemini_instruments
+import astrodata, astrodata_gemini
 import geminidr
 from geminidr.gnirs.primitives_gnirs_crossdispersed import GNIRSCrossDispersed
 from recipe_system.testing import ref_ad_factory

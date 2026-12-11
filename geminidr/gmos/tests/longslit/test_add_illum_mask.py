@@ -1,7 +1,7 @@
 import pytest
 
 import os
-import astrodata, gemini_instruments
+import astrodata, astrodata_gemini
 from astrodata.testing import download_from_archive
 from geminidr.gmos.primitives_gmos_longslit import GMOSLongslit
 

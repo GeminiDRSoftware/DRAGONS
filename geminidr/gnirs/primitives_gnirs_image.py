@@ -8,7 +8,7 @@ import os
 import numpy as np
 from scipy import ndimage
 
-import astrodata, gemini_instruments
+import astrodata, astrodata_gemini
 from geminidr.gemini.lookups import DQ_definitions as DQ
 from gempy.gemini import gemini_tools as gt
 

@@ -10,7 +10,7 @@ import os
 
 import numpy as np
 
-import astrodata, gemini_instruments
+import astrodata, astrodata_gemini
 from geminidr.gnirs.primitives_gnirs_crossdispersed import GNIRSCrossDispersed
 
 

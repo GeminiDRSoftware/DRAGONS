@@ -37,7 +37,7 @@ option.
   --xtags XTAGS [XTAGS ...]
                         Exclude <xtags> from reporting.
   --adpkg ADPKG         Name of the astrodata instrument package to useif not
-                        gemini_instruments
+                        astrodata_gemini.
 
 
 Files are selected and reported through a regular expression mask which,

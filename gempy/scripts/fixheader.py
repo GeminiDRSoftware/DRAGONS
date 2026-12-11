@@ -19,7 +19,7 @@ import sys
 from argparse import ArgumentParser
 import textwrap
 
-import astrodata, gemini_instruments
+import astrodata, astrodata_gemini
 from gempy.adlibrary.fixheader import modify_header
 from gempy import __version__
 

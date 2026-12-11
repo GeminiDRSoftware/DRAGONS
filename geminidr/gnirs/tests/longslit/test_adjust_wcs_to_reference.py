@@ -3,7 +3,7 @@ import os
 import pytest
 import numpy as np
 
-import astrodata, gemini_instruments
+import astrodata, astrodata_gemini
 
 from geminidr.gnirs.primitives_gnirs_longslit import GNIRSLongslit
 from gempy.library import peak_finding

@@ -217,7 +217,7 @@ be defined.
 
 Therefore, for data from a new, still unsupported instrument, the first step
 is to write the AstroData configuration layer.  In DRAGONS, the AstroData
-configuration layers are found in the package ``gemini_instruments``.  The
+configuration layers are found in the package ``astrodata_gemini``.  The
 convention is to name the modules with the tags and descriptor ``adclass.py``.
 This is just a convention.
 

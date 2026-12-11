@@ -8,7 +8,7 @@ import copy
 import itertools
 from datetime import timedelta
 
-import astrodata, gemini_instruments
+import astrodata, astrodata_gemini
 from .primitives_ghost import GHOST
 from . import parameters_ghost_bundle
 

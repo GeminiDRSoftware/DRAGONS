@@ -1,10 +1,9 @@
 #!/usr/bin/env python
 
 """
-Setup script for gemini_python
+Setup script for DRAGONS
 
 In this package:
-    gemini_instruments
     geminidr
     gempy
     recipe_system

@@ -7,7 +7,7 @@ import os
 import pytest
 
 import astrodata
-import gemini_instruments
+import astrodata_gemini
 from geminidr.gmos.primitives_gmos_longslit import GMOSLongslit
 from gempy.utils import logutils
 

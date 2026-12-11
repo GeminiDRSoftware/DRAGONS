@@ -4,7 +4,7 @@ import numpy as np
 from astropy.coordinates import SkyCoord
 from astropy.table import vstack
 
-import astrodata, gemini_instruments
+import astrodata, astrodata_gemini
 from geminidr.gmos.primitives_gmos_image import GMOSImage
 
 from astrodata.testing import download_from_archive

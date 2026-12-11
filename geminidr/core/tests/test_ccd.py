@@ -5,7 +5,7 @@ Tests applied to primitives_ccd.py
 import numpy as np
 import pytest
 
-import astrodata, gemini_instruments
+import astrodata, astrodata_gemini
 from astrodata.testing import download_from_archive
 from geminidr.gmos.primitives_gmos_image import GMOSImage
 

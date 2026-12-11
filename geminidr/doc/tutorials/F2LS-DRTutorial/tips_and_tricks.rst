@@ -57,7 +57,7 @@ To inspect the sensitivity function, you can use the following Python code.
     import matplotlib.pyplot as plt
 
     import astrodata
-    import gemini_instruments
+    import astrodata_gemini
 
     from gempy.library import astromodels as am
 

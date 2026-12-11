@@ -12,7 +12,7 @@ from scipy.special import j1
 from astropy.table import Table, vstack
 from astropy.stats import sigma_clip
 
-from gemini_instruments.gmos.pixel_functions import get_bias_level
+from astrodata_gemini.gmos.pixel_functions import get_bias_level
 
 from gempy.gemini import gemini_tools as gt
 from gempy.gemini import qap_tools as qap

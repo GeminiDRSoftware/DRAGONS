@@ -10,7 +10,7 @@ from astropy import units as u
 from gwcs.wcs import WCS as gWCS
 from gwcs import coordinate_frames as cf
 
-import astrodata, gemini_instruments
+import astrodata, astrodata_gemini
 
 
 @pytest.fixture(scope="module")

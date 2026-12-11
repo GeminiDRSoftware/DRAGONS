@@ -45,7 +45,7 @@ def showprims_argparser():
     parser.add_argument('--adpkg', nargs=1,
                         dest='adpkg', action='store', required=False,
                         help='Name of the astrodata instrument package to use'
-                             'if not gemini_instruments')
+                             'if not astrodata_gemini')
 
     parser.add_argument('--drpkg', nargs=1,
                         dest='drpkg', action='store', required=False,

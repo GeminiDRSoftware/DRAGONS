@@ -35,7 +35,7 @@ recipe and primitive mapping which matches ``astrodata`` tags.  (See the
 Gemini Observatory has developed a suite of recipes and primitives for
 the Observatory's facility instruments. These can be found in the DRAGONS
 package ``geminidr``.  The Astrodata configuration package for the Gemini
-instruments is ``gemini_instruments``.  Both packages are included in DRAGONS.
+instruments is ``astrodata_gemini``.  Both packages are included in DRAGONS.
 
 At Gemini, DRAGONS and its Recipe System are used in an operational environment
 for data quality assessment at night.  It provides sky condition metrics

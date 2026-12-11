@@ -83,15 +83,15 @@ or equivalent configuration file.
 
 The relative path to the data depends on the relative path of the test module
 within DRAGONS. For example, if we want to find the input file for a test
-defined in :code:`gemini_instruments/gmos/tests/test_gmos.py`, the input file
+defined in :code:`geminidr/gmos/tests/test_gmos.py`, the input file
 would be found inside
-:code:`$DRAGONS_TEST/gemini_instruments/gmos/test_gmos/inputs/`.
+:code:`$DRAGONS_TEST/geminidr/gmos/test_gmos/inputs/`.
 
 Other tests, usually called regression tests, require some reference files for
 comparison. These reference files are stored within a similar directory
 structure. The only difference is the most internal directory, which should be
 :code:`refs/`, like this:
-:code:`$DRAGONS_TEST/gemini_instruments/gmos/test_gmos/refs/`.
+:code:`$DRAGONS_TEST/geminidr/gmos/test_gmos/refs/`.
 
 The general outline is that the directory structure to the test file(s) is
 repeated for the input or reference files, starting from the directory defined

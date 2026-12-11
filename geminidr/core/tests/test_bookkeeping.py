@@ -14,7 +14,7 @@ To run:
 # TODO @bquint: clean up these tests
 
 import astrodata
-import gemini_instruments
+import astrodata_gemini
 import os
 import pytest
 

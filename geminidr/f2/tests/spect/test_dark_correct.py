@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 
 import astrodata
-import gemini_instruments
+import astrodata_gemini
 
 from geminidr.f2.primitives_f2_longslit import F2Longslit
 from recipe_system.testing import ref_ad_factory

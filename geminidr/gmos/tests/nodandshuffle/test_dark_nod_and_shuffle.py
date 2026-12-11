@@ -2,7 +2,7 @@ import pytest
 
 import os, re
 
-import astrodata, gemini_instruments
+import astrodata, astrodata_gemini
 from geminidr.gmos.primitives_gmos_longslit import GMOSLongslit
 
 datasets = [('N20190926S0130_prepared.fits', ''),

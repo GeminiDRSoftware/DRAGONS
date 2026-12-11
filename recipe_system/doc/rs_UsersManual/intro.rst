@@ -23,7 +23,7 @@ a different data reduction package.
 The Recipe System relies on the Astrodata facility (``astrodata`` package) to
 identify the input data and match them to the recipes and primitives.  The
 Astrodata *tags* are the keys to the mapping.  For the Gemini instruments,
-the Astrodata configurations are found in the ``gemini_instruments`` package.
+the Astrodata configurations are found in the ``astrodata_gemini`` package.
 Again, it is possible to specify a different Astrodata configuration package.
 
 The ``reduce`` command and programmatic access to the ``Reduce`` class are the

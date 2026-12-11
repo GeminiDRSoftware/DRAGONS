@@ -11,7 +11,7 @@ import pytest
 
 import astrodata
 # noinspection PyUnresolvedReferences
-import gemini_instruments
+import astrodata_gemini
 import geminidr
 from astrodata import testing
 from geminidr.gmos.primitives_gmos_longslit import GMOSLongslit

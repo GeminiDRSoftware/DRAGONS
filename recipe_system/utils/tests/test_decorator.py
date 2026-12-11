@@ -1,6 +1,6 @@
 import pytest
 
-import astrodata, gemini_instruments
+import astrodata, astrodata_gemini
 from geminidr.gmos.primitives_gmos import GMOS
 from geminidr.gmos.recipes.sq.recipes_BIAS import makeProcessedBias
 

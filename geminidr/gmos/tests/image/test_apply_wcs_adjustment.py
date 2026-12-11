@@ -4,7 +4,7 @@ import numpy as np
 from astropy.table import Table
 from astropy.modeling import models
 
-import astrodata, gemini_instruments
+import astrodata, astrodata_gemini
 from geminidr.gmos.primitives_gmos_image import GMOSImage
 from gempy.library import transform, astromodels as am
 from geminidr.gmos.lookups import geometry_conf as geotable

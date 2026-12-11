@@ -14,7 +14,7 @@ import os
 import pytest
 
 import astrodata
-import gemini_instruments
+import astrodata_gemini
 import geminidr
 
 from astropy.table import Table

@@ -1,6 +1,6 @@
 import pytest
 
-import astrodata, gemini_instruments
+import astrodata, astrodata_gemini
 from astropy.io import fits
 import numpy as np
 

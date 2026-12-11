@@ -7,7 +7,7 @@ import os
 
 from numpy.testing import assert_array_equal
 
-import astrodata, gemini_instruments
+import astrodata, astrodata_gemini
 from geminidr.niri.primitives_niri_image import NIRIImage
 
 

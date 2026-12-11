@@ -1,6 +1,6 @@
 # import astropy.io.fits as pyfits
 import numpy as np
-import astrodata, gemini_instruments
+import astrodata, astrodata_gemini
 
 
 from recipe_system.mappers.recipeMapper import RecipeMapper

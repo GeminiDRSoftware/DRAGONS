@@ -1,6 +1,6 @@
 import pytest
 
-import astrodata, gemini_instruments
+import astrodata, astrodata_gemini
 from astrodata.testing import download_from_archive
 
 from geminidr.igrins.primitives_igrins_bundle import IGRINS2Bundle

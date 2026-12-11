@@ -4,7 +4,7 @@ import os
 from numpy.testing import assert_allclose
 from astropy.table import Table
 
-import astrodata, gemini_instruments
+import astrodata, astrodata_gemini
 from astrodata.testing import ad_compare
 from geminidr.gsaoi.primitives_gsaoi_image import GSAOIImage
 from gempy.library import matching

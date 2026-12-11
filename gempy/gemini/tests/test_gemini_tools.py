@@ -1,4 +1,4 @@
-import astrodata, gemini_instruments
+import astrodata, astrodata_gemini
 import astrodata.testing
 import pytest
 import numpy as np

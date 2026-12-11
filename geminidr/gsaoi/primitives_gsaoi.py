@@ -10,7 +10,7 @@ from geminidr.core import NearIR
 from geminidr.gemini.primitives_gemini import Gemini
 from gempy.gemini import gemini_tools as gt
 from recipe_system.utils.decorators import parameter_override, capture_provenance
-from gemini_instruments.gsaoi import lookup as adlookup
+from astrodata_gemini.gsaoi import lookup as adlookup
 
 from . import parameters_gsaoi
 

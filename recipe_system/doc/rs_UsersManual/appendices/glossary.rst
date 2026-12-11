@@ -12,7 +12,7 @@ Glossary
       Package distributed with the DRAGONS meta-package. ``astrodata`` is used
       to open datasets and provide an uniform interface to the data and the
       metadata (eg. headers) regardless of whether the file on disk is a FITS
-      file or some other format, whether it is a GMOS file or NIRI file.  The
+      file or some other format, whether it is a GMO./recipe_system/scripts/provenance.pyS file or NIRI file.  The
       Recipe System relies critically on ``astrodata``.
 
   AstroData
@@ -30,7 +30,7 @@ Glossary
   DRAGONS
       Data Reduction for Astronomy from Gemini Observatory North and South.
       
-      A suite of packages comprising ``astrodata``, ``gemini_instruments``, the
+      A suite of packages comprising ``astrodata``, ``astrodata_gemini``, the
       ``recipe_system``, ``geminidr``, and ``gempy``, which together provide
       the full functionality needed to run recipe pipelines on observational
       datasets. DRAGONS can be referred to as a framework.
@@ -68,5 +68,5 @@ Glossary
       Represents a data classification. When loaded with ``AstroData``, a
       dataset will be classified with a number of tags that describe both the
       data and its processing state.  The tags are defined in *astrodata
-      packages*, eg. the Gemini package is ``gemini_instruments``.
+      packages*, eg. the Gemini package is ``astrodata_gemini``.
 

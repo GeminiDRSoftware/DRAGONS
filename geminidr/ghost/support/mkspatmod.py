@@ -1,5 +1,5 @@
 import sys
-import astrodata, gemini_instruments
+import astrodata, astrodata_gemini
 from ..primitives_ghost_spect import GHOSTSpect
 from ..polyfit import GhostArm, SlitView
 from gempy.library import tracing

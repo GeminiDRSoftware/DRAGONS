@@ -20,7 +20,7 @@ import inspect
 from importlib import import_module
 
 import astrodata
-import gemini_instruments
+import astrodata_gemini
 
 from gempy.utils import logutils
 from gempy.library import config

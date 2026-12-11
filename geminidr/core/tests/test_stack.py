@@ -11,7 +11,7 @@ from astropy.io import fits
 from astropy.table import Table
 from numpy.testing import assert_array_equal, assert_allclose
 
-import astrodata, gemini_instruments
+import astrodata, astrodata_gemini
 from geminidr.niri.primitives_niri_image import NIRIImage
 from geminidr.f2.primitives_f2_image import F2Image
 

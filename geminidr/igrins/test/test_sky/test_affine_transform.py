@@ -7,7 +7,7 @@ import numpy as np
 from matplotlib import pyplot as plt
 
 from astropy.table import Table
-import astrodata, gemini_instruments
+import astrodata, astrodata_gemini
 
 from geminidr.igrins.primitives_igrins_spect import get_ref_spectra, get_ref_data
 

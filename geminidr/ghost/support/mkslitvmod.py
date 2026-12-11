@@ -47,7 +47,7 @@ RESOLUTION SLIVMOD FILES!
 
 from sys import argv
 
-import astrodata, gemini_instruments
+import astrodata, astrodata_gemini
 
 from geminidr.ghost.primitives_ghost_spect import GHOSTSpect
 from geminidr.ghost.polyfit import SlitView

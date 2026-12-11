@@ -4,7 +4,7 @@ import os
 import numpy as np
 
 from astrodata.testing import download_from_archive
-import astrodata, gemini_instruments
+import astrodata, astrodata_gemini
 from geminidr.gnirs.primitives_gnirs_image import GNIRSImage
 
 

@@ -5,7 +5,7 @@
 # ------------------------------------------------------------------------------
 from gempy.gemini import gemini_tools as gt
 
-from gemini_instruments.gnirs import lookup as adlookup
+from astrodata_gemini.gnirs import lookup as adlookup
 from ..core import NearIR
 from ..gemini.primitives_irdc import IRDC
 from . import parameters_gnirs

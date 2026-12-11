@@ -125,7 +125,7 @@ stored in FITS headers.
     import numpy as np
 
     import astrodata
-    import gemini_instruments
+    import astrodata_gemini
 
     ad = astrodata.open('S20171022S0087_1D.fits')
     ad.info()
@@ -152,7 +152,7 @@ To inspect the telluric model, you can use the following Python code.
     import matplotlib.pyplot as plt
 
     import astrodata
-    import gemini_instruments
+    import astrodata_gemini
 
     ad = astrodata.open('N20210407S0188_telluric.fits')
     w = ad[0].wcs(np.arange(ad[0].data.size))
@@ -172,7 +172,7 @@ To inspect the sensitivity function, you can use the following Python code.
     import matplotlib.pyplot as plt
 
     import astrodata
-    import gemini_instruments
+    import astrodata_gemini
 
     from gempy.library import astromodels as am
 

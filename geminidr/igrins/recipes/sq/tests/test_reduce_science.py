@@ -3,7 +3,7 @@ import pytest
 
 from numpy.testing import assert_allclose
 
-import astrodata, gemini_instruments
+import astrodata, astrodata_gemini
 from astrodata.testing import ad_compare
 from recipe_system.reduction.coreReduce import Reduce
 

@@ -7,7 +7,7 @@ This is a suite of tests to be run with pytest.
 import os
 import pytest
 
-import astrodata, gemini_instruments
+import astrodata, astrodata_gemini
 from astrodata.testing import download_from_archive
 from astrodata.testing import ad_compare
 from geminidr.niri.primitives_niri_image import NIRIImage

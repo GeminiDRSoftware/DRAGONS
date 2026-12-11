@@ -23,7 +23,7 @@ from scipy import ndimage
 import astrodata
 
 # noinspection PyUnresolvedReferences
-import gemini_instruments
+import astrodata_gemini
 from geminidr.gmos import primitives_gmos_spect
 from gempy.library import astromodels as am
 from gempy.library import transform

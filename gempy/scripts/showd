@@ -14,7 +14,7 @@ from inspect import signature
 from importlib import import_module
 
 import astrodata
-import gemini_instruments
+import astrodata_gemini
 
 SHORT_DESCRIPTION = "For each input file, show the value of the specified descriptors."
 
@@ -111,7 +111,7 @@ def parse_args(command_line_args):
     parser.add_argument('--adpkg', type=str, nargs=1,
                         dest='adpkg', action='store', required=False,
                         help='Name of the astrodata instrument package to use'
-                             'if not gemini_instruments')
+                             'if not astrodata_gemini')
     parser.add_argument('--debug', default=False, action='store_true',
                         help='Toggle debug mode')
 

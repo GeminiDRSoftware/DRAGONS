@@ -7,7 +7,7 @@ import numpy as np
 from astropy.table import Table
 from astropy import units as u
 
-import astrodata, gemini_instruments
+import astrodata, astrodata_gemini
 from geminidr.gmos.primitives_gmos_longslit import GMOSLongslit
 
 input_files = ["S20190206S0108_extracted.fits",

@@ -11,7 +11,7 @@ from argparse import ArgumentParser
 from importlib import import_module
 
 import astrodata
-import gemini_instruments  # noqa
+import astrodata_gemini  # noqa
 from gempy import __version__
 from recipe_system.mappers import primitiveMapper
 

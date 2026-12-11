@@ -2,7 +2,7 @@
 #
 #                                                    primitives_igrins_bundle.py
 # ------------------------------------------------------------------------------
-import astrodata, gemini_instruments
+import astrodata, astrodata_gemini
 from .primitives_igrins import IGRINS
 from . import parameters_igrins_bundle
 

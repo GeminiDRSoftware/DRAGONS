@@ -3,7 +3,7 @@ import numpy as np
 import pandas as pd
 
 from astropy.table import Table
-import astrodata, gemini_instruments
+import astrodata, astrodata_gemini
 
 if True:
         linefit = Table.read("fit_master.fits", format="fits")
