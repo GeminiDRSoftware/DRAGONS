@@ -15,7 +15,7 @@ import os
 import os.path
 import pytest
 import astrodata
-import gemini_instruments
+import astrodata_gemini
 
 
 TESTDATAPATH = os.getenv('GEMPYTHON_TESTDATA', '.')

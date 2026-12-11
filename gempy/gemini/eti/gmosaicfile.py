@@ -3,7 +3,7 @@ import tempfile
 import re
 
 import astrodata
-import gemini_instruments
+import astrodata_gemini
 from gempy.utils import logutils
 from gempy.eti_core.pyrafetifile import PyrafETIFile
 

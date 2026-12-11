@@ -8,8 +8,6 @@ import astrodata, astrodata_gemini
 from astrodata.testing import download_from_archive
 from gempy.adlibrary import manipulate_ad as manip
 
-astrofaker = pytest.importorskip('astrofaker')
-
 
 @pytest.fixture
 def ad(astrofaker):

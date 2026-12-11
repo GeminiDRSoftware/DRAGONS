@@ -97,10 +97,8 @@ def test_as_specrtum1d(fake_spectra):
     np.testing.assert_allclose(spectrum1d.spectral_axis, np.arange(350, 450, 0.1) * u.nm)
 
 
-@pytest.fixture(scope="module")
-def fake_astrodata():
-    astrofaker = pytest.importorskip('astrofaker')
-
+@pytest.fixture
+def fake_astrodata(astrofaker):
     hdu = fits.ImageHDU()
     hdu.header['CCDSUM'] = "1 1"
     hdu.data = np.zeros((1000,))

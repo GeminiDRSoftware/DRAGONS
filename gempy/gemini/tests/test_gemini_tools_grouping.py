@@ -1,12 +1,11 @@
 import pytest
-import astrofaker
 
 from gempy.gemini import gemini_tools as gt
 from geminidr.f2.primitives_f2_image import F2Image
 
 
 # Support functions specific to these tests:
-def dummy_ad():
+def dummy_ad(astrofaker):
     """Create a dummy single-extension AD object"""
     ad = astrofaker.create('F2', ['IMAGE'])
     # A bit hacky but we want a 2D data array
@@ -50,17 +49,17 @@ def same_lists(first, second):
     return True
 
 
-def offdict_to_adlist(offdict):
+def offdict_to_adlist(offdict, astrofaker):
     adlist = []
     for k, v in offdict.items():
-        ad = dummy_ad()
+        ad = dummy_ad(astrofaker)
         ad.sky_offset(*v)
         ad.filename = k
         adlist.append(ad)
     return adlist
 
 
-def test_a_dith(p_f2):
+def test_a_dith(p_f2, astrofaker):
     # These are from Sandy's Q-15 programme:
     patt = {'S20140104S0094': (0., -0.),
             'S20140104S0095': (15., 15.),
@@ -74,7 +73,7 @@ def test_a_dith(p_f2):
            'S20140104S0097', 'S20140104S0098', 'S20140104S0099',
            'S20140104S0100', 'S20140104S0101']
 
-    adpatt = offdict_to_adlist(patt)
+    adpatt = offdict_to_adlist(patt, astrofaker)
     objgroup = gt.ExposureGroup(get_ad_sublist(adpatt, obj),
                                 fields_overlap=p_f2._fields_overlap)
 
@@ -82,7 +81,7 @@ def test_a_dith(p_f2):
         adpatt, fields_overlap=p_f2._fields_overlap), (objgroup,))
 
 
-def test_abba(p_f2):
+def test_abba(p_f2, astrofaker):
     # Simple 7' nod to sky without dithering (probably overly simple):
     patt = {'test01': (0., 0.),
             'test02': (210., 363.734),
@@ -96,7 +95,7 @@ def test_abba(p_f2):
     obj = ['test01', 'test04', 'test05', 'test08']
     sky = ['test02', 'test03', 'test06', 'test07']
 
-    adpatt = offdict_to_adlist(patt)
+    adpatt = offdict_to_adlist(patt, astrofaker)
     objgroup = gt.ExposureGroup(get_ad_sublist(adpatt, obj), fields_overlap=p_f2._fields_overlap)
     skygroup = gt.ExposureGroup(get_ad_sublist(adpatt, sky), fields_overlap=p_f2._fields_overlap)
 
@@ -104,7 +103,7 @@ def test_abba(p_f2):
         adpatt, fields_overlap=p_f2._fields_overlap), (objgroup, skygroup))
 
 
-def test_abbaacca(p_f2):
+def test_abbaacca(p_f2, astrofaker):
     # Simple 7' nod to sky in opposite directions:
     patt = {'test01': (0., 0.),
             'test02': (210., 363.734),
@@ -119,7 +118,7 @@ def test_abbaacca(p_f2):
     sky1 = ['test02', 'test03']
     sky2 = ['test06', 'test07']
 
-    adpatt = offdict_to_adlist(patt)
+    adpatt = offdict_to_adlist(patt, astrofaker)
     objgroup = gt.ExposureGroup(
         get_ad_sublist(adpatt, obj), fields_overlap=p_f2._fields_overlap)
     skygroup1 = gt.ExposureGroup(
@@ -131,7 +130,7 @@ def test_abbaacca(p_f2):
                       (objgroup, skygroup1, skygroup2))
 
 
-def test_abba_dith_1(p_f2):
+def test_abba_dith_1(p_f2, astrofaker):
     # Dither 2x2 on source and on sky, with ~90% overlap between A&B fields
     # (borderline case for grouping):
     patt = {'test01': (-5., -5.),
@@ -146,7 +145,7 @@ def test_abba_dith_1(p_f2):
     obj = ['test01', 'test02', 'test07', 'test08']
     sky = ['test03', 'test04', 'test05', 'test06']
 
-    adpatt = offdict_to_adlist(patt)
+    adpatt = offdict_to_adlist(patt, astrofaker)
     objgroup = gt.ExposureGroup(
         get_ad_sublist(adpatt, obj), fields_overlap=p_f2._fields_overlap)
     skygroup = gt.ExposureGroup(
@@ -160,7 +159,7 @@ def test_abba_dith_1(p_f2):
                       (allgroup,))
 
 
-def test_abba_dith_2(p_f2):
+def test_abba_dith_2(p_f2, astrofaker):
     # Dither on source and on sky, from GS-F2-RECOM13-RUN-1-124:
     patt = {'S20130427S0199': (0., 0.),
             'S20130427S0200': (-20., -20.),
@@ -172,7 +171,7 @@ def test_abba_dith_2(p_f2):
     obj = ['S20130427S0199', 'S20130427S0200', 'S20130427S0201']
     sky = ['S20130427S0202', 'S20130427S0203', 'S20130427S0204']
 
-    adpatt = offdict_to_adlist(patt)
+    adpatt = offdict_to_adlist(patt, astrofaker)
     objgroup = gt.ExposureGroup(
         get_ad_sublist(adpatt, obj), fields_overlap=p_f2._fields_overlap)
     skygroup = gt.ExposureGroup(
@@ -181,7 +180,7 @@ def test_abba_dith_2(p_f2):
     assert same_lists(gt.group_exposures(adpatt, fields_overlap=p_f2._fields_overlap), (objgroup, skygroup))
 
 
-def test_abcde_dith(p_f2):
+def test_abcde_dith(p_f2, astrofaker):
     # A more exotic nod pattern between 3 sky & 2 off-centre object fields
     # with slight overlap between pointings. This particular pattern may not
     # be possible due to guide probe limits but it should still serve
@@ -205,7 +204,7 @@ def test_abcde_dith(p_f2):
     obj2 = ['test07', 'test08']
     sky3 = ['test09', 'test10']
 
-    adpatt = offdict_to_adlist(patt)
+    adpatt = offdict_to_adlist(patt, astrofaker)
     skygroup1 = gt.ExposureGroup(get_ad_sublist(adpatt, sky1), fields_overlap=p_f2._fields_overlap)
     objgroup1 = gt.ExposureGroup(get_ad_sublist(adpatt, obj1), fields_overlap=p_f2._fields_overlap)
     skygroup2 = gt.ExposureGroup(get_ad_sublist(adpatt, sky2), fields_overlap=p_f2._fields_overlap)
