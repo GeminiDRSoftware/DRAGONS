@@ -14,9 +14,9 @@ from recipe_system.mappers.primitiveMapper import PrimitiveMapper
 
 
 # ad input list maker functions
-def make_ads(timestamps):
+def make_ads(astrofaker, timestamps):
     def make_ad(filename, timestamp):
-        ad = create_zero_filled_fake_astrodata(100, 200)
+        ad = create_zero_filled_fake_astrodata(astrofaker, 100, 200)
         ad.filename = filename
         ad.ut_datetime = timestamp
         return ad
@@ -27,14 +27,14 @@ def make_ads(timestamps):
 # -- Tests --------------------------------------------------------------------
 
 
-def test_remove_first_frame_by_time():
+def test_remove_first_frame_by_time(astrofaker):
     jan = datetime(year=2021, month=1, day=1)
     feb = datetime(year=2021, month=2, day=1)
     mar = datetime(year=2021, month=3, day=1)
 
     # Simple case, in order
     _p = primitives_nearIR.NearIR([])
-    ad_in = make_ads([jan, feb, mar])
+    ad_in = make_ads(astrofaker, [jan, feb, mar])
     ad_out = _p.removeFirstFrame(ad_in)
     assert len(ad_out) == 2
     assert ad_out[0] == ad_in[1]
@@ -42,7 +42,7 @@ def test_remove_first_frame_by_time():
 
     # reverse order
     _p = primitives_nearIR.NearIR([])
-    ad_in = make_ads([mar, feb, jan])
+    ad_in = make_ads(astrofaker, [mar, feb, jan])
     ad_out = _p.removeFirstFrame(ad_in)
     assert len(ad_out) == 2
     assert ad_out[0] == ad_in[0]
@@ -50,7 +50,7 @@ def test_remove_first_frame_by_time():
 
     # jan in middle
     _p = primitives_nearIR.NearIR([])
-    ad_in = make_ads([feb, jan, mar])
+    ad_in = make_ads(astrofaker, [feb, jan, mar])
     ad_out = _p.removeFirstFrame(ad_in)
     assert len(ad_out) == 2
     assert ad_out[0] == ad_in[0]
@@ -58,7 +58,7 @@ def test_remove_first_frame_by_time():
 
     # duplicate ut_datetime
     _p = primitives_nearIR.NearIR([])
-    ad_in = make_ads([feb, jan, jan, mar])
+    ad_in = make_ads(astrofaker, [feb, jan, jan, mar])
     ad_out = _p.removeFirstFrame(ad_in)
     assert len(ad_out) == 3
     assert ad_out[0] == ad_in[0]
@@ -66,21 +66,21 @@ def test_remove_first_frame_by_time():
     assert ad_out[2] == ad_in[3]
 
 
-def test_remove_first_frame_by_filename():
+def test_remove_first_frame_by_filename(astrofaker):
     jan = datetime(year=2021, month=1, day=1)
     feb = datetime(year=2021, month=2, day=1)
     mar = datetime(year=2021, month=3, day=1)
 
     # Remove first frame and second frame by filename
     _p = primitives_nearIR.NearIR([])
-    ad_in = make_ads([jan, feb, mar])
+    ad_in = make_ads(astrofaker, [jan, feb, mar])
     ad_out = _p.removeFirstFrame(ad_in, remove_files='test2')
     assert len(ad_out) == 1
     assert ad_out[0] == ad_in[2]
 
     # Remove first frame by filename
     _p = primitives_nearIR.NearIR([])
-    ad_in = make_ads([jan, feb, mar])
+    ad_in = make_ads(astrofaker, [jan, feb, mar])
     ad_out = _p.removeFirstFrame(ad_in, remove_first=False, remove_files='test1')
     assert len(ad_out) == 2
     assert ad_out[0] == ad_in[1]
@@ -88,7 +88,7 @@ def test_remove_first_frame_by_filename():
 
     # Remove first 2 frames by filename
     _p = primitives_nearIR.NearIR([])
-    ad_in = make_ads([jan, feb, mar])
+    ad_in = make_ads(astrofaker, [jan, feb, mar])
     ad_out = _p.removeFirstFrame(ad_in, remove_first=False, remove_files='test1,test2')
     assert len(ad_out) == 1
     assert ad_out[0] == ad_in[2]
