@@ -2221,9 +2221,12 @@ class Spect(Resample):
                 # allows for the strange case of a 10% shorter slit identified
                 # in N20110718S0129.fits.
                 # We then perform a second local minimization.
-                sigma = 5
-                fit_it1 = KDTreeFitter(sigma=sigma, k=3, method='basinhopping', maxsig=5)
-                fit_it2 = KDTreeFitter(sigma=sigma, k=1, maxsig=15)
+                sigma_it1 = 5
+                sigma_it2 = 2
+                fit_it1 = KDTreeFitter(sigma=sigma_it1, k=3,
+                                       method='basinhopping',
+                                       maxsig=2*search_rad/sigma_it1)
+                fit_it2 = KDTreeFitter(sigma=sigma_it2, k=1, maxsig=5)
                 # Fit each edge pair separately to the found "edges"
                 for exp_edge1, exp_edge2 in zip(exp_edges_1, exp_edges_2):
                     expected_center = 0.5 * (exp_edge1 + exp_edge2)
