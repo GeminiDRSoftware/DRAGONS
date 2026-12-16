@@ -2248,8 +2248,8 @@ class Spect(Resample):
                             m_final = fit_it1(m_init, pair, all_edges,
                                               in_weights=in_weights, ref_weights=all_edge_weights)
                         else:
-                            xcorr_model = (models.Gaussian1D(mean=exp_edge1, stddev=sigma) -
-                                           models.Gaussian1D(mean=exp_edge2, stddev=sigma))
+                            xcorr_model = (models.Gaussian1D(mean=exp_edge1, stddev=sigma_it1) -
+                                           models.Gaussian1D(mean=exp_edge2, stddev=sigma_it1))
                             width = np.ceil(0.5 * (exp_edge2 - exp_edge1) + search_rad)
                             x = (expected_center + 0.5 + np.arange(-width, width + 1)).astype(int)
                             xcorr_data = xcorr_model(x)
