@@ -2222,7 +2222,7 @@ class Spect(Resample):
                 # in N20110718S0129.fits.
                 # We then perform a second local minimization.
                 sigma_it1 = 5
-                sigma_it2 = 2
+                sigma_it2 = 3
                 fit_it1 = KDTreeFitter(sigma=sigma_it1, k=3,
                                        method='basinhopping',
                                        maxsig=2*search_rad/sigma_it1)
