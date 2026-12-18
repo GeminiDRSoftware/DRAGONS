@@ -1,210 +1,228 @@
-# This parameter file contains the parameters related to the primitives
-# define in the primitives_igrins.py file
-
 from gempy.library import config
-from geminidr.core import parameters_nearIR, parameters_standardize
+from astrodata import AstroData
+from geminidr.core import (parameters_generic, parameters_nearIR,
+                           parameters_preprocess, parameters_spect,
+                           parameters_telluric)
 
 
-class addDQConfig(parameters_nearIR.addDQConfig):
-    pass
-
-
-class addNoiseTableConfig(config.Config):
-    suffix = config.Field("Filename suffix", str, "_noiseTableAdded",
+class cleanReadoutConfig(config.Config):
+    suffix = config.Field("Filename suffix", str, "_readoutCleaned",
                           optional=True)
-
-
-class attachWatTableConfig(config.Config):
-    suffix = config.Field("Filename suffix", str, "_watTableAttached",
-                          optional=True)
-
-
-class checkCALDBConfig(config.Config):
-    caltypes = config.ListField("list of caltypes to check", str, [], single=False)
-
-
-class determineSlitEdgesOldConfig(config.Config):
-    suffix = config.Field("Filename suffix", str, "_slitEdgesDetermined",
-                          optional=True)
-
-
-class estimateNoiseConfig(config.Config):
-    suffix = config.Field("Filename suffix", str, "_noiseEstimated",
-                          optional=True)
-
-
-class estimateSlitProfileConfig(config.Config):
-    suffix = config.Field("Filename suffix", str, "_slitProfileEstimated",
-                          optional=True)
-    do_ab = config.Field("if ABBA is used", bool, True)
-    frac_slit = config.ListField("slit fraction to extract", tuple, [(0, 1)])
-    slit_profile_method = config.ChoiceField("slit profile method: column or full", str,
-                                             allowed = {"full": "old method",
-                                                        "column": "new method"},
-                                             default="column", optional=False)
-    slit_profile_range = config.Field("x-range of detectors where slit profiles are estimated",
-                                      tuple, (800, 2048-800))
-
-
-class extractSimpleSpecConfig(config.Config):
-    suffix = config.Field("Filename suffix", str, "_extracted",
-                          optional=True)
-
-
-class extractSpectraMultiConfig(config.Config):
-    suffix = config.Field("Filename suffix", str, "_extracted",
-                          optional=True)
-    nslices = config.RangeField("Number of slices (must be odd) to extract "
-                                "along the length of the slit", int, 5,
-                                min=1, max=9, inclusiveMax=True, optional=False)
-
-    def validate(self):
-        super().validate()
-        if self.nslices % 2 == 0:
-            raise config.ValidationError("nslices must be an odd number to have a central slice.")
-
-
-class extractSpectraSingleConfig(config.Config):
-    suffix = config.Field("Filename suffix", str, "_spec1d",
-                          optional=True)
-    extraction_mode = config.Field("Extraction mode", str, "optimal")
-    pixel_per_res_element = config.Field("number of pixel per res. element", float, 0.)
-
-
-class fixHeaderConfig(config.Config):
-    tags = config.ListField("tags to force", str, [], single=False)
-    suffix = config.Field("suffix for files with fixed header", str, "_fixed")
-
-
-class fixIgrinsHeaderConfig(config.Config):
-    pass
-
-
-class getInitialWvlsolConfig(config.Config):
-    suffix = config.Field("Initial Wavelength solution attached", str, "_wvl0")
-
-
-class identifyMultilineConfig(config.Config):
-    suffix = config.Field("Filename suffix", str, "_multilineIdentified",
-                          optional=True)
-
-
-class identifyOrdersConfig(config.Config):
-    suffix = config.Field("Filename suffix", str, "_ordersIdentified",
-                          optional=True)
-
-
-class identifyLinesConfig(config.Config):
-    suffix = config.Field("Filename suffix", str, "_linesIdentified",
-                          optional=True)
-
-
-class makeABOldConfig(config.Config):
-    suffix = config.Field("Filename suffix", str, "_AB",  optional=True)
     remove_level = config.Field("readoutpattern remove level", int, 2)
     remove_amp_wise_var = config.Field("remove amp-wise variation if True", bool, False)
+    flat = config.ListField("Flatfield frame (needed for order identification",
+                            (str, AstroData), None, optional=True, single=True)
 
 
-class makeBPMConfig(parameters_nearIR.makeBPMConfig):
-    def setDefaults(self):
-        # We need to revisit these parameters.
-        # self.dark_lo_thresh = -150.
-        # self.dark_hi_thresh = 650.
-        self.flat_lo_thresh = 0.1
-        # self.flat_hi_thresh = 1.28
-
-
-class makeIgrinsBPMConfig(config.Config):
-    hotpix_sigma_clip1 = config.Field("Sigma criterion to mask in + shape", float, 100)
-    hotpix_sigma_clip2 = config.Field("Sigma criterion to mask in . shape", float, 10)
-    deadpix_thresh = config.Field("Threshold to flat deadpixels", float, 0.6)
-    deadpix_smooth_size = config.Field("Kernel size of the median filter", int, 9)
-
-
-class makeSpectralMapsConfig(config.Config):
-    suffix = config.Field("Filename suffix", str, "_spectralMapsMade",
+class correctFlexureConfig(config.Config):
+    suffix = config.Field("Filename suffix", str, "_flexureCorrected",
                           optional=True)
 
 
-class maskBetweenSlitsConfig(config.Config):
-    suffix = config.Field("Filename suffix", str, "_maskedBeyondSlit",
+class createDataCubeConfig(config.Config):
+    suffix = config.Field("Filename suffix", str, "_dataCubeCreated",
                           optional=True)
-
-
-class normalizeFlatOldConfig(config.Config):
-    suffix = config.Field("Filename suffix", str, "_normalized",
-                          optional=True)
-
-
-class readoutPatternCorrectFlatOffConfig(config.Config):
-    suffix = config.Field("Filename suffix", str, "_readoutPatterncorrected",
-                          optional=True)
-    flat_off_1st_pattern_removal_mode = config.Field("initial correction method for flat off", str,
-                                                     "global_median")
-    flat_off_2nd_pattern_removal_mode = config.Field("2nd stage correction method for flat off", str,
-                                                     "auto")
-
-
-class readoutPatternCorrectFlatOnConfig(config.Config):
-    suffix = config.Field("Filename suffix", str, "_readoutPatterncorrected",
-                          optional=True)
-
-
-class readoutPatternCorrectSkyConfig(config.Config):
-    suffix = config.Field("Filename suffix", str, "_readoutPatterncorrected",
-                          optional=True)
-
-
-class referencePixelsCorrectConfig(config.Config):
-    suffix = config.Field("Filename suffix", str, "_referencePixelsCorrected",
-                          optional=True)
-    apply_correction = config.Field("Apply reference pixel correction?", bool, False)
-
-
-class saveDebugImageConfig(config.Config):
-    suffix = config.Field("Filename suffix", str, "_spec_debug", optional=True)
-    save_debug =  config.Field("Save the debug image?",  bool, True)
-
-
-class saveTwodspecConfig(config.Config):
-    suffix = config.Field("Filename suffix", str, "_spec2d", optional=True)
     height_2dspec = config.Field("height of strip. 0 will set to median.", int, 0)
     wavelength_increasing_order =  config.Field("rearrange the data so that wavelengths are"
                                                 "in increasing order. default is False",
                                                 bool, False)
 
 
-class selectFrameConfig(config.Config):
-    frmtype = config.Field("frametype to filter", str)
-
-
-class setReferenceFrameConfig(config.Config):
-    pass
-
-
-class standardizeWCSConfig(parameters_standardize.standardizeWCSConfig):
-    # remove WCS checking
-    pass
-
-
-class streamFirstFrameConfig(config.Config):
-    pass
-
-
-class streamPatternCorrectedConfig(config.Config):
-    suffix = config.Field("Filename suffix", str, "_streamPatternCorrected",
+class derippleFlatConfig(config.Config):
+    suffix = config.Field("Filename suffix", str, "_derippled",
                           optional=True)
-    # rpc_mode = config.Field("RP Correction mode", str, "guard")
-    rpc_mode = config.ChoiceField("method to correct the pattern", str,
-                                  allowed={"full": "only option"}, default="full",
-                                  optional=False)
+    envelope_order = config.RangeField("Order of polynomial for envelope fitting",
+                                       int, 2, min=2)
+    snr_min = config.RangeField("Minimum SNR for derippling", float, 4, min=1,
+                                optional=False)
+    snr_weak = config.Field("Minimum SNR of a single order and combined SNR of"
+                            " it and its neighbors for derippling", str, "2.5,6")
+
+    def validate(self):
+        config.Config.validate(self)
+        try:
+            values = [float(i) for i in self.snr_weak.split(',')]
+        except ValueError:
+            return False
+        return len(values) == 2 and values[0] < values[1]
 
 
-class validateDataConfig(parameters_standardize.validateDataConfig):
+class determineDistortionConfig(parameters_spect.determineDistortionConfig):
+    dispersion_order = config.RangeField("Order of fit in dispersion direction", int,
+                                         3, min=2, max=5, inclusiveMax=True)
+    xdorder_order = config.RangeField("Order of fit as a function of echelle order",
+                                      int, 2, min=2, max=5, inclusiveMax=True)
+    spatial_order = config.RangeField("Order of fit as a function of slit position",
+                                      int, 1, min=1, max=2, inclusiveMax=True)
+    # This needs to allow a larger shift than the standard maximum
+    max_shift = config.RangeField("Maximum shift per pixel in line position",
+                                  float, 0.1, min=0.001, max=0.2, inclusiveMax=True)
+
     def setDefaults(self):
-        self.require_wcs = False
+        self.fwidth = None
+        self.min_snr = 20
+        self.min_line_length = 0.7
+        self.nsum = 10
+        self.step = 10
+        self.max_missed = 0
+        #self.debug_min_points_per_trace = 9
 
 
-class volumeFitConfig(config.Config):
-    suffix = config.Field("Filename suffix", str, "_volumeFitted",
+class determineSlitEdgesConfig(parameters_spect.determineSlitEdgesConfig):
+    def setDefaults(self):
+        self.nsum = 10
+        self.min_snr = 1.5
+        self.spectral_order = 4
+        self.debug_max_shift = 0.2
+
+
+class determineWavelengthSolutionConfig(config.Config):
+    suffix = config.Field("Filename suffix", str, "_wavelengthSolutionDetermined", optional=True)
+    nsum = config.RangeField("Number of lines to sum", int, 10, min=1)
+    min_snr = config.RangeField("Minimum SNR for peak detection", float, 10., min=1.)
+    dispersion_order = config.RangeField("Order of fit in dispersion direction",
+                                         int, None, min=2, max=10,
+                                         inclusiveMax=True, optional=True)
+    xdorder_order = config.RangeField("Order of fit as a function of echelle order",
+                                      int, 3, min=2, max=10, inclusiveMax=True)
+    max_order = config.RangeField("Maximum combined order of polynomial", int, None,
+                                  min=3, max=10, inclusiveMax=True, optional=True)
+    linelist = config.Field("Filename of arc line list", str, None, optional=True)
+    in_vacuo = config.Field("Use vacuum wavelength scale (rather than air)?", bool, True)
+    debug_plot = config.Field("Make debug plot?", bool, False)
+
+    def validate(self):
+        config.Config.validate(self)
+        match [self.dispersion_order, self.max_order].count(None):
+            case 0:
+                if self.max_order <= min(self.dispersion_order, self.xdorder_order):
+                    raise ValueError("'max_order' must exceed both "
+                                     "'dispersion_order' and 'xdorder_order'")
+            case 1:
+                raise ValueError("Both or neither of 'dispersion_order' and 'max_order' must be set")
+
+
+class extractSpectraConfig(config.Config):
+    suffix = config.Field("Filename suffix", str, "_extracted",
                           optional=True)
+    method = config.ChoiceField("Extraction method", str,
+                                allowed={"aperture": "no weighting",
+                                         "optimal": "optimal extraction",
+                                         "default": "use 'optimal' for STANDARDs, and 'aperture' otherwise",
+                                         "debug": "simple summation of absolute pixel values"},
+                                default="optimal")
+    sigma = config.RangeField("Sigma threshold for cosmic ray rejection",
+                              float, 30., min=0)
+    beams = config.ChoiceField("Beams to extract", str,
+                               allowed={"A": "extract only beam A",
+                                        "B": "extract only beam B",
+                                        "AB": "extract both beams A and B"},
+                               default="AB")
+    debug_order = config.RangeField("Order for CR debugging plot", int, None,
+                                       min=33, max=95, optional=True)
+    debug_pixel = config.RangeField("Pixel for CR debugging plot", int, None,
+                                       min=0, max=2048, optional=True)
+    debug_min_frac = config.RangeField("Minimum fraction of good pixels needed to determine the flux",
+                                       float, 0.5, min=0, max=1, inclusiveMax=True)
+
+    def validate(self):
+        config.Config.validate(self)
+        if [self.debug_order, self.debug_pixel].count(None) == 1:
+            raise ValueError("Both or neither of 'debug_order' and 'debug_pixel' must be set")
+
+
+class fitTelluricConfig(parameters_telluric.fitTelluricConfig):
+    deripple = config.Field("Deripple the telluric spectrum?", bool, True)
+    deripple_predictor = config.ChoiceField("Deripple predictor", str,
+                                            allowed={"template": "use the defined pattern",
+                                                     "model": "extrapolate phases for weak orders",
+                                                     "none": "only correct orders where the ripple is detected"},
+                                            default="template",
+                                            optional=False)
+
+
+class flagDiscrepantPixelsConfig(config.Config):
+    suffix = config.Field("Filename suffix", str, "_discrepantPixelsFlagged",
+                          optional=True)
+    discrepant_pixel_threshold = config.RangeField("Sigma threshold for flagging discrepant pixels", float, 30.,
+                                                   min=1)
+
+
+class flexureCorrectConfig(parameters_generic.calRequirementConfig):
+    suffix = config.Field("Filename suffix", str, "_flexureCorrected",
+                          optional=True)
+    arc = config.ListField("Arc(s) with distortion map", (AstroData, str), None,
+                           optional=True, single=True)
+
+
+class makeLampFlatConfig(parameters_nearIR.makeLampFlatConfig):
+    def setDefaults(self):
+        self.memory = 2
+
+
+class makeABConfig(config.Config):
+    suffix = config.Field("Filename suffix", str, "_AB",  optional=True)
+
+
+class makeSyntheticImageConfig(config.Config):
+    suffix = config.Field("Filename suffix", str, "_syntheticImageMade",
+                          optional=True)
+
+
+class maskReferencePixelsConfig(config.Config):
+    pass
+
+
+class maskVignettedRegionsConfig(config.Config):
+    suffix = config.Field("Filename suffix", str, "_vignettedRegionsMasked",
+                          optional=True)
+    debug_halfwidth = config.RangeField("Half-width of Savitzky-Golay filter",
+                                        int, 25, min=11, max=100)
+    debug_order = config.RangeField("Order of Savitzky-Golay polynoimial",
+                                    int, 2, min=1, max=5)
+
+
+class measureSlitProfileConfig(config.Config):
+    suffix = config.Field("Filename suffix", str, "_slitProfileMeasured",
+                          optional=True)
+    order = config.RangeField("Order of polynomial fitted along each resampled row",
+                                 int, 3, min=0)
+    lsigma = config.RangeField("Low rejection in sigma of fit", float, 3,
+                               min=0, optional=True)
+    hsigma = config.RangeField("High rejection in sigma of fit", float, 3,
+                               min=0, optional=True)
+    niter = config.RangeField("Maximum number of rejection iterations", int, 0,
+                              min=0)
+    threshold = config.RangeField("Threshold (as a function of maximum flux) "
+                                  "for ignoring pixels in polynomial fit?",
+                                  float, 0.05, min=0, max=1)
+    debug_goodfrac = config.RangeField("Fraction of good pixels in each "
+                                       "resampled row needed to include the "
+                                       "row in the profile", float, 0.9,
+                                       min=0, max=1, inclusiveMax=True)
+    use_variance = config.Field("Use variance array for weighting?", bool, True)
+
+
+class normalizeFlatConfig(parameters_spect.normalizeFlatConfig):
+    debug_unmask_vignetted = config.Field("Unmask vignetted regions?",
+                                          bool, False)
+
+    def setDefaults(self):
+        self.function = "spline3"
+        self.order = 4
+        self.threshold = 0.001
+
+
+class removeObjectsLeaveSkyConfig(config.Config):
+    suffix = config.Field("Filename suffix", str, "_noObjects")
+    min_set_size = config.RangeField("Minimum number of frames in each position before combining",
+                                     int, 1, min=1)
+
+
+class telluricCorrectConfig(parameters_telluric.telluricCorrectConfig):
+    copy_wavelength_solution = config.Field("Copy wavelength solution from telluric standard?", bool, True)
+
+
+class thresholdFlatfieldConfig(parameters_preprocess.thresholdFlatfieldConfig):
+    def setDefaults(self):
+        self.lower = 0.001

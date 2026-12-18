@@ -1,438 +1,57 @@
-#
-#                                                                       DRAGONS
-#
-#                                                         primitives_igrins.py
-# ------------------------------------------------------------------------------
+import os
+from importlib import import_module
+from bisect import bisect_left
+import copy
+from functools import partial
+import warnings
 
-from datetime import datetime
-import json
+from matplotlib import pyplot as plt
+
+from scipy.interpolate import make_interp_spline, PPoly
+from scipy.ndimage import gaussian_filter
+from scipy.optimize import minimize
+from scipy.signal import savgol_filter
+
 import numpy as np
-import pandas as pd
-
-from numpy.typing import ArrayLike
-
-from collections import namedtuple
-from importlib.resources import files
-
-from numpy.linalg import lstsq
-
 from astropy.io import fits
-from astropy.modeling import models
+from astropy.modeling import fitting, models
+from astropy.stats import sigma_clip
 from astropy.table import Table
+from astropy import units as u
+
 from gwcs.wcs import WCS as gWCS
+from gwcs import coordinate_frames as cf
 
 import astrodata
-from astrodata import Section
+from astrodata import wcs as adwcs
 from gempy.gemini import gemini_tools as gt
-from gempy.library import transform
+from gempy.library import astromodels as am, astrotools as at
+from gempy.library.fitting import fit_1D
+from gempy.library import peak_finding, tracing, transform, wavecal
+
+from geminidr.gemini.lookups import DQ_definitions as DQ
+from gempy.adlibrary.manipulate_ad import reassemble_ad
 
 from .primitives_igrins import IGRINS
-from .primitives_new import IGRINSNew
-from geminidr.gemini.lookups import DQ_definitions as DQ
-
-from .ndpoly import NdPolyNamed
+from ..core.primitives_crossdispersed import CrossDispersed
+from ..core.primitives_telluric import Telluric
+from geminidr.igrins.utils.cheb3d import Chebyshev3D, LSQFitterWithOutlierRemoval3D
+from geminidr.igrins.utils.deripple import deripple
+from .lookups import xdtools
+from geminidr.igrins.utils.wavecal import IGRINSWavecal
 
 from recipe_system.utils.decorators import parameter_override
-
-# ------------------------------------------------------------------------------
-
 from . import parameters_igrins_spect
 
-from .json_helper import dict_to_table
-
-
-from .procedures.readout_pattern.readout_pattern_helper import (
-    remove_readout_pattern_flat_off,
-    # remove_readout_pattern_from_guard,
-    remove_pattern
-)
-
-from .procedures.readout_pattern.readout_pattern_guard import remove_pattern_from_guard as remove_readout_pattern_from_guard
-
-from .procedures.flexure_correction import isolate_sky_lines, estimate_flexure
-
-# -----
-
-def fix_pattern_using_reference_pixel(d):
-    return remove_readout_pattern_from_guard(d)
-
-
-from .procedures.readout_pattern.util_dark import (make_guard_n_bg_subtracted_images,
-                                                   estimate_amp_wise_noise)
-
-from .procedures.trace_flat import trace_flat_edges, table_to_poly
-from .procedures.iter_order import iter_order
-
-from .procedures.apertures import Apertures
-
-from .procedures.iraf_helper import get_wat_cards, get_wat_header
-from .procedures.match_orders import match_orders
-from .procedures.identified_lines import IdentifiedLines
-from .procedures.echellogram import Echellogram
-from .procedures.offset_transform import get_offset_transform_between_two_specs
-from .procedures.fit_affine import fit_affine_clip
-from .procedures.ecfit import fit_2dspec  # , check_fit
-
-from .procedures.process_derive_wvlsol import fit_wvlsol, _convert2wvlsol
-
-from .procedures.slit_profile import (extract_slit_profile,
-                                      _get_norm_profile_ab,
-                                      _get_norm_profile,
-                                      _get_profile_func_from_dict,
-                                      make_slitprofile_map)
-# from geminidr.igrins.json_helper import dict_to_table
-
-from .procedures.spec_extract_w_profile import extract_spec_using_profile
-
-from .procedures.correct_distortion import get_rectified_2dspec
-from .procedures.shifted_images import ShiftedImages
-from .procedures.badpixel_mask import make_igrins_hotpixel_mask, make_igrins_deadpixel_mask
-
-
-def get_ref_path(band, kind):
-    "returns a path-like object returned by importlib.resources.files"
-    from . import lookups
-    dataroot = files(lookups) / "ref_data"
-
-    k = dict(
-        ref_spec=dataroot / f"SDC{band}_20140525_0029.oned_spec.json",
-        identified_lines_v0=dataroot / f"SKY_SDC{band}_20140525.identified_lines_v0.json",
-        # echellogram_data=json.load((dataroot / f"SDC{band}_20140525.echellogram.json").open()),
-        echellogram_data=dataroot / f"SDC{band}_20240721.echellogram.json",
-        ref_lines_oh=dataroot / "ref_lines_oh.fits",
-        ref_lines_hitran_json=dataroot / "hitran_bootstrap_K_20140525.json"
-    )
-
-    return k[kind]
-
-def get_ref_data(band, kind):
-
-    p = get_ref_path(band, kind)
-
-    return json.load(p.open())
-
-
-def get_ref_spectra(band, source="__package__"):
-    # The default is to fetch the reference spectra that is included in the package.
-    # We may support using a reduced sky spectra from the other night.
-
-    if source == "__package__":
-        # ref_spectra = get_ref_data(band)["ref_spec"]
-        ref_spectra = get_ref_data(band, "ref_spec")
-
-        orders_ref = ref_spectra["orders"]
-        s_list_ref = ref_spectra["specs"]
-    else:
-        # using the output of sky recipe.
-        ad = astrodata.open(source)
-        spec1d = ad[0].SPEC1D
-
-        orders_ref = spec1d["orders"]
-        s_list_ref = spec1d["specs"]
-
-    return orders_ref, s_list_ref
-
-
-Spec = namedtuple("Spec", ["s_map", "wvl_map"])
-
-def identify_lines_from_spec(orders, spec_data, wvlsol,
-                             ref_lines_db, ref_lines_db_hitrans,
-                             ref_sigma=1.5):
-    small_list = []
-    small_keys = []
-
-    spec = Spec(dict(zip(orders, spec_data)),
-                dict(zip(orders, wvlsol)))
-
-    fitted_pixels_oh = ref_lines_db.identify(spec, ref_sigma=ref_sigma)
-    small_list.append(fitted_pixels_oh)
-    small_keys.append("OH")
-
-    # if obsset.band == "K":
-    if ref_lines_db_hitrans is not None:
-        fitted_pixels_hitran = ref_lines_db_hitrans.identify(spec)
-        small_list.append(fitted_pixels_hitran)
-        small_keys.append("Hitran")
-
-    fitted_pixels = pd.concat(small_list,
-                              keys=small_keys,
-                              names=["kind"],
-                              axis=0)
-
-    return fitted_pixels
-
-
-def get_xy_of_ref_n_tgt(df_identified_lines, tgt_ap: Apertures, ref_echellogram: Echellogram):
-    df = df_identified_lines.loc[df_identified_lines["xpos"] >= 0]
-
-    dfout = df.copy()
-    for o, grouped in dfout.groupby("order"):
-        dfout.loc[grouped.index, "ypos"] = tgt_ap.get_y(o, grouped["xpos"])
-
-    # Using the wavelength, get the original x,y from the echellogram.
-    for o, grouped in dfout.groupby("order"):
-        xpos0, ypos0 = ref_echellogram.get_xy_from_wvl(o, grouped["wvl"])
-
-        dfout.loc[grouped.index, "xpos0"] = xpos0
-        dfout.loc[grouped.index, "ypos0"] = ypos0
-
-    return dfout
-
-
-def get_wvlsol_from_transformed_echellogram(echellogram: Echellogram, affine_tr_matrix,
-                                            new_orders):
-    """
-    new_orders : output orders
-
-    convert (x, y) of zdata (where x, y are pixel positions and z
-    is wavelength) with affine transform, then derive a new wavelength
-    solution.
-
-    """
-
-    # zdata is basically, x, y and wvl by o.
-
-    from matplotlib.transforms import Affine2D
-    affine_tr = Affine2D()
-    affine_tr.set_matrix(affine_tr_matrix)
-
-    df_echellogram = echellogram.get_df()
-
-    transformed_x = affine_tr.transform(df_echellogram[["x", "y"]].values)[:, 0]
-
-    p, m = fit_2dspec(transformed_x,
-                      df_echellogram["order"].values,
-                      df_echellogram["wvl"].values * df_echellogram["order"].values,
-                      x_degree=4, y_degree=3,
-                      x_domain=[0, 2047], y_domain=[new_orders[0], new_orders[-1]])
-
-    xx, oo = np.meshgrid(np.arange(2048), new_orders)
-    wvl_sol = p(xx, oo) / oo
-
-    return wvl_sol
-
-
-# for spliiting A & B
-def groupby_pq(pql):
-    """
-    pql : list of (p, q)
-    """
-
-    pql = np.array(pql)
-
-    xy0 = np.percentile(pql, 25, axis=0)
-    xy1 = np.percentile(pql, 75, axis=0)
-
-    dxy = xy1 - xy0
-
-    dd = np.dot(pql - xy0, dxy)
-    dd /= (dd.max() - dd.min())
-
-    return [d1 < 0.5 for d1 in dd]
-
-assert groupby_pq([(0, 0), (2.5, 2.5), (2.4, 2.6), (0, 0.1)]) == [True, False, False, True]
-
-def splitAB(adinputs):
-    adinputsA, adinputsB = [], []
-
-    ad0 = adinputs[0]
-    if "FRMTYPE" in ad0.phu:
-        group_by = "frametype"
-    else:
-        group_by = "pq"
-
-    if group_by == "frametype":
-        frametypes = [ad.phu["FRMTYPE"] for ad in adinputs]
-        frametype_set = set(frametypes)
-        assert len(frametype_set) == 2
-
-        if "A" in frametype_set:
-            groupA_name = "A"
-        elif "ON" in frametype_set:
-            groupA_name = "ON"
-        else:
-            groupA_name = frametypes[0]
-
-        flags = [ft == groupA_name for ft in frametypes]
-
-    else:
-        # we groupby pq
-        pql = [(ad.phu["POFFSET"], ad.phu["QOFFSET"]) for ad in adinputs]
-
-        flags = groupby_pq(pql)
-
-    for flag, ad in zip(flags, adinputs):
-        if flag:
-            adinputsA.append(ad)
-        else:
-            adinputsB.append(ad)
-
-    return adinputsA, adinputsB
-
-
-
-
-
-# for fitting the lines
-
-def _gauss0_w_dcenters(xx, params, lines):
-    """ Returns a gaussian function with the given parameters"""
-    shift, sigma, height, background = params
-
-    y_models = []
-    with np.errstate(divide="ignore"):
-        for line in lines:
-            y_models.append(np.exp(-(((xx - (line + shift))/sigma)**2*0.5)))
-
-    return height*np.array(y_models).sum(axis=0) + background
-
-
-# def _gauss_w_dcenters_chi2(xx, yy, params, lines):
-#     return np.sum((yy - _gauss0_w_dcenters(xx, params, lines))**2)
-
-
-FIT_FAIL_RETURN_VALUE = [np.nan] * 4, None, None
-
-
-def prepare_gaussian_group(x: np.ndarray, s: np.ndarray, lines: np.ndarray,
-                           sigma_init=1.5,
-                           max_sigma_scale=2,
-                           fitrange_scale=2.5):
-    """
-    Prepare the fit that fits the spectrum with a group of gaussian that shares same offset and width.
-    It returns sliced spectrum, fitting function, initial and bounds of the fit parameters.
-
-    lines : initial x-coordinate of lines to fit
-    sigma_init : initial sigma. A single value is given which will be shared with multiple lines. 
-    """
-
-    lines = np.array(lines)
-    lines.sort()
-
-    if not np.all(np.isfinite(lines)):  # if any of the position has nan
-        return FIT_FAIL_RETURN_VALUE
-
-    max_sigma = max_sigma_scale * sigma_init
-
-    # The spectrum will be sliced and fit. We calculate the boundary of the slice.
-    # The slice need to be larger than the bounds of x parameter.
-
-    # The shift of x is bound to [-fitrange_scale, +fitrange_scale] * max_sigma.
-    # The slice will be as large as this padded with addtional 2*max_sigma.
-
-    xshift_max = fitrange_scale * max_sigma
-    xmin = lines[0] - xshift_max - 2 * max_sigma
-    xmax = lines[-1] + xshift_max + 2 * max_sigma
-
-    # find the slice
-    imin, imax = np.clip(np.searchsorted(x, [xmin, xmax]), 0, len(x))
-
-    if imax - imin < 3:
-        return FIT_FAIL_RETURN_VALUE
-
-    sl = slice(imin, imax)
-
-    xx = x[sl]
-    yy = s[sl]
-
-    # initial estimation of the height
-    ymin, ymax = yy.min(), yy.max()
-    yheight = ymax - ymin
-
-    # dcenters0 = lines - lines[0]
-
-    def _gauss(params, xx=xx, lines=lines):
-        # return _gauss_w_dcenters_chi2(xx, yy, params, lines)
-        return _gauss0_w_dcenters(xx, params, lines)
-
-    # initial parameter and bounds
-    params_ = [(0, (-xshift_max, xshift_max)),
-               (sigma_init, (0, max_sigma)),
-               (yheight, (0, 2*yheight)),
-               (ymin, (ymin, ymax)) # baseline
-               ]
-
-    params0 = np.array([p for p, _ in params_])
-    param_bounds = np.array([b for _, b in params_])
-
-    return xx, yy, _gauss, params0, param_bounds
-
-
-def fit_gaussian_group(x: np.ndarray, s: np.ndarray,
-                       lines: np.ndarray,
-                       sigma_init=1.5,
-                       max_sigma_scale=2,
-                       # drange_scale=5,
-                       fitrange_scale=2.5):
-    """
-    Fit the spectrum with a group of gaussian that shares same offset and width.
-
-
-    Parameters
-    ----------
-    x : x
-    s : spectrum
-    lines : initial x-coordinate of lines to fit
-    sigma_init : initial sigma. A single value is given which will be
-        shared with multiple lines. 
-
-    Returns
-    -------
-    x : ndarray
-        The solution. (offset, sigma, height, baseline)
-    nfeval : int
-        The number of function evaluations.
-    rc : int
-        Return code from the fitter, scipy.fmin_tnc
-
-
-    """
-
-
-    xx, yy, _gauss, params0, param_bounds = prepare_gaussian_group(x, s, lines,
-                                                                   sigma_init=sigma_init,
-                                                                   max_sigma_scale=max_sigma_scale,
-                                                                   fitrange_scale=fitrange_scale)
-
-
-
-    from scipy.optimize import fmin_tnc
-
-    def chi2(params, gauss=_gauss, yy=yy):
-        return np.sum((yy - gauss(params))**2)
-
-    try:
-        sol_ = fmin_tnc(chi2, params0,
-                        bounds=param_bounds,
-                        approx_grad=True, disp=0,
-                        )
-    except ValueError:
-        raise
-
-    return sol_
-
-
-
-def _volume_poly_fit(points, scalar, orders, names):
-
-    p = NdPolyNamed(orders, names)  # order 2 for all dimension.
-
-    v = p.get_array(points)
-    v = np.array(v)
-
-    # errors are not properly handled for now.
-    s = lstsq(v.T, scalar, rcond=None)
-
-    return p, s
+from .procedures.flexure_correction import estimate_flexure
+from .procedures.readout_pattern.readout_pattern_helper import remove_pattern
+
+# Function to scale from SLITPOS to y-pixel location
+slitpos_to_pix = models.Shift(0.5) | models.Scale(50)
 
 
 @parameter_override
-class IGRINS2Spect(IGRINSNew, IGRINS):
-    """
-    This class inherits from the level above.  Any primitives specific
-    to IGRINS can go here.
-    """
-
+class IGRINS2Spect(IGRINS, Telluric, CrossDispersed):
     tagset = {"GEMINI", "IGRINS-2", "SPECT", "XD"}
 
     def _initialize(self, adinputs=None, **kwargs):
@@ -440,1803 +59,1615 @@ class IGRINS2Spect(IGRINSNew, IGRINS):
         super()._initialize(adinputs, **kwargs)
         self._param_update(parameters_igrins_spect)
 
-    def addNoiseTable(self, adinputs=None, **params):
-        """
-        The table from the 'EST_NOISE' stream will be appended to the input.
-        """
-        # adinputs should contain a single ad of stacked dark. We attach table
-        # to the stacked dark.
-        log = self.log
-        log.debug(gt.log_message("primitive", self.myself(), "starting"))
-        #timestamp_key = self.timestamp_keys[self.myself()]
-        suffix = params["suffix"]
+    def _get_ad_flat(self, ad):
+        return NotImplementedError("_get_ad_flat not implemented")
 
+    def _get_ad_sky(self, ad):
+        return NotImplementedError("_get_ad_sky not implemented")
+
+    def maskReferencePixels(self, adinputs=None, **params):
+        """Mask reference pixels as unilluminated."""
         for ad in adinputs:
-            ad_noise_table = self.streams["ESTIMATED_NOISE"][0]
-            del self.streams["ESTIMATED_NOISE"]
-
-            ad.EST_NOISE = ad_noise_table.EST_NOISE
-            # ad.append(ad_noise_table.EST_NOISE, name="EST_NOISE")
-
-            # Timestamp and update filename
-            #gt.mark_history(ad, primname=self.myself(), keyword=timestamp_key)
-            ad.update_filename(suffix=suffix, strip=True)
-
+            ad[0].mask[:4] = DQ.unilluminated
+            ad[0].mask[-4:] = DQ.unilluminated
+            ad[0].mask[:, :4] = DQ.unilluminated
+            ad[0].mask[:, -4:] = DQ.unilluminated
         return adinputs
 
-    def attachWatTable(self, adinputs=None, **params):
+    def addMDF(self, adinputs=None, suffix=None, mdf=None):
         """
-        Attach Wavelength Transformation (WAT) header cards to the data.
+        This IGRINS2-specific implementation of addMDF() adds a "virtual MDF"
+        (as in, created from data in this module rather than pulled from another
+        file) to each IGRINS-2 frame.
 
-        This method generates and attaches Wavelength Transformation (WAT) header
-        cards to the input data. These cards are used to describe the wavelength
-        solution in a format compatible with the FITS WCS standard.
-
-        The method performs the following steps:
-        1. Retrieves wavelength fitting results from the 'WVLFIT_RESULTS' attribute
-        2. Generates WAT header cards using the fitting results
-        3. Stores the WAT cards in the 'WAT_HEADER' attribute
-
-        Notes
-        -----
-        - The WAT cards follow the FITS WCS standard for describing non-linear
-          wavelength solutions.
-        - These cards are essential for tools that need to interpret the wavelength
-          solution of the data.
-        - The method is typically one of the final steps in the wavelength
-          calibration process.
+        Parameters
+        ----------
+        suffix : str
+            suffix to be added to output files
         """
         log = self.log
         log.debug(gt.log_message("primitive", self.myself(), "starting"))
-        #timestamp_key = self.timestamp_keys[self.myself()]
-        suffix = params["suffix"]
+        timestamp_key = self.timestamp_keys[self.myself()]
+
+        # Number of orders, value of lowest order, x pixel location, then
+        # Polynomial1D coefficients for the slit midpoints for each order
+        # and Polynomial1D coefficients for the slit lengths.
+        order_location_dict = {'H': [26, 98, 800, (58.78, 110.29, -1.63, 0.016), (60.855, -0.716, 0.013)],
+                               'K': [24, 70, 700, (8.14, 125.88, -2.30, 0.027), (60.076, -0.627, 0.013)]}
 
         for ad in adinputs:
-            for ext in ad:
-                fit_results_tbl = ext.WVLFIT_RESULTS
+            norders, low_order, x_ccd, coeffs1, coeffs2 = order_location_dict[ad.band()]
+            order_poly = models.Polynomial1D(degree=len(coeffs1)-1,
+                                             **{f"c{i}": c for i, c in enumerate(coeffs1)})
+            y_ccd = order_poly(np.arange(norders))
+            order_poly = models.Polynomial1D(degree=len(coeffs2)-1,
+                                             **{f"c{i}": c for i, c in enumerate(coeffs2)})
+            slitlen_pix = order_poly(np.arange(norders))
 
-                cards = get_wat_cards(fit_results_tbl)
-                tbl = Table([[c.image for c in cards]], names=["cards"])
+            # This coding means we don't need to turn the x_ccd column into a
+            # list/array before adding it
+            mdf_table = Table([range(1, len(y_ccd) + 1)], names=['slit_id'])
+            mdf_table['x_ccd'] = x_ccd
+            mdf_table['y_ccd'] = y_ccd
+            mdf_table['specorder'] = mdf_table['slit_id'] + low_order - 1
+            mdf_table['slitlength_pixels'] = slitlen_pix
+            mdf_table['slitlength_asec'] = 5.0
+            ad.MDF = mdf_table
+            log.stdinfo(f"Adding MDF table for {ad.filename}")
 
-                ext.WAT_HEADER = tbl
-
-            # Timestamp and update filename
-            #gt.mark_history(ad, primname=self.myself(), keyword=timestamp_key)
-            ad.update_filename(suffix=suffix, strip=True)
-
-        return adinputs
-
-    def checkCALDB(self, adinputs=None, **params):
-        for caltype in params["caltypes"]:
-            calibrations = self.caldb.get_calibrations(adinputs, caltype)
-            if calibrations.files[0] is None:
-                raise RuntimeError(f"calibration file of {caltype} need to be specified")
-
-        return adinputs
-
-    def determineSlitEdgesOld(self, adinputs=None, **params):
-        """
-        This primitive determines the slit edges from flat field images by analyzing
-        the illumination pattern. It traces the edges of the slit profile for each
-        order in the echelle spectrum.
-
-        The detected slit edges are stored in the 'SLITEDGE' attribute of each
-        extension as an Astropy Table, which can be used by subsequent primitives
-        like `maskBetweenSlits` for further processing.
-        """
-        log = self.log
-        log.debug(gt.log_message("primitive", self.myself(), "starting"))
-        timestamp_key = self.timestamp_keys['determineSlitEdges']
-        suffix = params["suffix"]
-
-        for ad in adinputs:
-            for ext in ad:
-                ll = trace_flat_edges(ext.data)
-                tbl = Table(ll)
-                ext.SLITEDGE = tbl
-
-            # Timestamp and update filename
             gt.mark_history(ad, primname=self.myself(), keyword=timestamp_key)
             ad.update_filename(suffix=suffix, strip=True)
-
         return adinputs
 
-    def estimateNoise(self, adinputs=None, **params):
-        """Estimate the noise characteriscs for images in each streams. The resulting
-        table is added to a 'ESTIMATED_NOISE' stream
+    def applySlitModel(self, adinputs=None, **params):
+        """
+        This performs the standard applySlitModel operation, and then modifies the
+        'rectified' transform to have the spatial axis be in "slitpos units"
+        (i.e., extend from -0.5 to +0.5) instead of pixel units.
+
+        We also have to modify the SKY model to account for this new origin,
+        to ensure that the overall WCS is unchanged.
         """
         log = self.log
         log.debug(gt.log_message("primitive", self.myself(), "starting"))
-        #timestamp_key = self.timestamp_keys[self.myself()]
-        suffix = params["suffix"]
 
-        # filenames that will be used in the table.
-        filenames = [ad.filename for ad in adinputs]
+        adinputs = super().applySlitModel(adinputs, **params)
+        #adinputs[0].write(adinputs[0].filename.replace("_slitModelApplied", "_intermediate"), overwrite=True)
+        x = np.arange(2048)
+        for ad in adinputs:
+            slitlengths_asec = dict(zip(ad.MDF['specorder'],
+                                        ad.MDF['slitlength_asec']))
+            for ext, spec_order in zip(ad, ad.hdr['SPECORDR']):
+                edge_models = [am.table_to_model(row) for row in ext.SLITEDGE]
+                t = ext.wcs.get_transform('pixels', 'rectified')
+                y1 = edge_models[0](x)
+                y2 = edge_models[1](x)
+                center = 0.5 * np.mean(t(x, y2)[1] + t(x, y1)[1])
+                width = np.mean(t(x, y2)[1] - t(x, y1)[1])  # of rectified slit
+                m = models.Identity(1) & (models.Shift(-center) | models.Scale(1. / width))
+                slitpos_frame = cf.Frame2D(name="slitpos", axes_names=("x", "slitpos"),
+                                           unit=(u.pix, u.dimensionless_unscaled))
+                ext.wcs.insert_frame("rectified", m, slitpos_frame)
+                wave_model = am.get_named_submodel(ext.wcs.forward_transform, "WAVE")
+                sky_model = am.get_named_submodel(ext.wcs.forward_transform, "SKY")
+                current_pixscale = 3600 * np.sqrt(np.linalg.det(sky_model[-3].matrix))
+                sky_model[-3].matrix *= slitlengths_asec[spec_order] / current_pixscale  # slit is 5 arcsec
+                # We then want to remove all shifts (there'll be the CRPIX2
+                # shift, and a second shift from the origin reset after cutting).
+                # We do it like this because the CD matrix may have been rotated
+                # by 90 degrees if saved as FITS and read back in.
+                for m in sky_model:
+                    if m.__class__ == models.Shift:
+                        m.offset = 0
+                ext.wcs.set_transform("slitpos", "world", wave_model & sky_model)
 
-        kdlist = [(k[4:], [ad[0].data for ad in adlist])
-                  for k, adlist in self.streams.items()
-                  if k.startswith("RPC_")]
-
-        df = estimate_amp_wise_noise(kdlist, filenames=filenames)
-        # df : pandas datafrome object.
-
-        # Convert it to astropy.Table and then to an astrodata object.
-        tbl = Table.from_pandas(df)
-        phu = fits.PrimaryHDU()
-        ad = astrodata.create(phu)
-
-        astrodata.add_header_to_table(tbl)
-        ad.EST_NOISE = tbl
-        # ad.append(tbl, name='EST_NOISE')
-
-        self.streams["ESTIMATED_NOISE"] = [ad]
-
-        # Timestamp and update filename
-        #gt.mark_history(ad, primname=self.myself(), keyword=timestamp_key)
-        ad.update_filename(suffix=suffix, strip=True)
+                # super().applySlitModel() will have done the housekeeping
 
         return adinputs
 
-    def estimateSlitProfile(self, adinputs=None, **params):
+    def attachWavelengthSolution(self, adinputs=None, **params):
         """
-        Estimate the slit profile function for the spectrograph.
+        Attach the distortion map (a Chebyshev2D model) and the mapping from
+        distortion-corrected pixels to wavelengths (a Chebyshev1D model, when
+        available after successful line matching) from a processed arc, or
+        similar wavelength reference, to the WCS of the input data.
 
-        This method calculates the spatial profile of the slit as a function of
-        spectral order, pixel position, and slit position. The profile can be
-        used to model and correct for variations in the slit illumination.
-
-        The method supports different calculation methods controlled by the
-        'slit_profile_method' parameter:
-        - 'full': Uses a single profile across the full detector
-        - 'per_order': Calculates separate profiles for each order
-        - 'per_pixel': Calculates a profile for each pixel position
+        This IGRINS-2 version of the primitive has to do some clean-up of the
+        gWCS object because the slit-cutting inserts a shift in the spatial
+        (vertical) direction to keep the astrometry of the orders consistent.
+        However, this shift is inserted in units of raw pixels but the
+        distortion model includes a conversion to uniformly-sized pixels and
+        so it's incorrect. Given the way the gWCS has been constructed, we
+        can just simplify the sky model.
 
         Parameters
         ----------
-        slit_profile_range : tuple (x1, x2)
-            The pixel range in the dispersion direction to use for profile
-            calculation.
-        slit_profile_method : str
-            Method to use for profile calculation. One of: 'full', 'per_order',
-            or 'per_pixel'.
-
-        Returns
-        -------
-        function
-            A profile function with the signature:
-                profile(order, x_pixel, y_slit_pos) -> profile_value
-            where:
-            - order : int
-                The spectral order number
-            - x_pixel : int
-                The pixel position in the dispersion direction
-            - y_slit_pos : float
-                The relative position in the slit (0-1)
-            - profile_value : float
-                The normalized intensity at the specified position
-
-        Notes
-        -----
-        - The method uses flat field and sky data to estimate the slit profile.
-        - The profile is normalized such that the maximum value is 1.0.
-        - The input data should be flat-field corrected before using this method.
-        - The method requires the 'ORDERMAP' and 'SLITPOSMAP' attributes to be
-          present in the input data.
+        adinputs : list of :class:`~astrodata.AstroData`
+            2D spectral images.
+        suffix : str
+            Suffix to be added to output files.
+        arc : :class:`~astrodata.AstroData` or str or None
+            Arc(s) containing distortion map & wavelength calibration.
+        use_same_arc : bool
+            Require the use of the same arc for all frames? If True and
+            more than one arc is returned from the CalDB, then the most
+            commonly-chosen arc is used for all frames.
         """
         log = self.log
-        log.debug(gt.log_message("primitive", self.myself(), "starting"))
-        #timestamp_key = self.timestamp_keys[self.myself()]
-        suffix = params["suffix"]
-        x1, x2 = params["slit_profile_range"]
-        method = params["slit_profile_method"]
-
+        super().attachWavelengthSolution(adinputs, **params)
         for ad in adinputs:
-            ad_flat = self._get_ad_flat(ad)
-            ad_sky = self._get_ad_sky(ad)
+            flex_shift = ad.phu.get('FLEXSHFT', 0)
+            for ext in ad:
+                wave_model = am.get_named_submodel(ext.wcs.forward_transform, "WAVE")
+                sky_model = am.get_named_submodel(ext.wcs.forward_transform, "SKY")
+                # This is the AffineTransform2D, Pix2Sky, RotateNative2Celestial
+                new_sky_model = (models.Mapping((0, 0)) |
+                                 (models.Const1D(0) & models.Identity(1)) |
+                                 sky_model[-3:])
+                new_sky_model.name = "SKY"
 
-            orderflat = ad_flat[0].data
-
-            data_minus = ad[0].data
-            data_minus_flattened = data_minus / orderflat
-
-            ap = Apertures(ad_sky[0].SLITEDGE)
-            # from .aperture_helper import get_aperture_from_obsset
-            # orders = helper.get("orders")
-            # ap = get_aperture_from_obsset(obsset, orders=orders)
-
-            ordermap = ad_sky[0].ORDERMAP
-            # ordermap_bpixed = helper.get("ordermap_bpixed")
-            slitpos_map = ad_sky[0].SLITPOSMAP
-
-            ordermap_bpixed = np.ma.array(ordermap, mask=ad_flat[0].mask > 0).filled(0)
-
-
-            if method == 'full': #Old method that used a single profile for the full detector
-
-                _ = extract_slit_profile(ap,
-                                         ordermap_bpixed, slitpos_map,
-                                         data_minus_flattened,
-                                         x1=x1, x2=x2,
-                                         mode="biweight_location"
-                                         )
-                bins, hh0, slit_profile_list = _
-
-                if params["do_ab"]:
-                    profile_x, profile_y = _get_norm_profile_ab(bins, hh0)
-                    # profile = get_profile_func_ab(profile_x, profile_y)
+                # Apply the flexure shift if there is one
+                if flex_shift:
+                    log.stdinfo(f"Applying flexure shift of {flex_shift:.3f} "
+                                f"pixels to {ad.filename}")
+                    cheb = np.polynomial.chebyshev.Chebyshev(wave_model.parameters, np.asarray(wave_model.domain) + flex_shift)
+                    coef = {f'c{i}': v for i, v in enumerate(cheb.convert(domain=wave_model.domain).coef)}
+                    new_wave_model = wave_model.__class__(degree=wave_model.degree, **coef, domain=wave_model.domain,
+                                                          name="WAVE")
+                    new_wave_model.inverse = am.make_inverse_chebyshev1d(new_wave_model, max_deviation=0.01)
                 else:
-                    profile_x, profile_y = _get_norm_profile(bins, hh0)
-                    # profile = get_profile_func(profile_x, profile_y)
+                    new_wave_model = wave_model
 
-                slit_profile_dict = dict(orders=ap.orders,
-                                         ab_mode=params["do_ab"],
-                                         slit_profile_list=slit_profile_list,
-                                         profile_x=profile_x,
-                                         profile_y=profile_y)
+                ext.wcs.set_transform("distortion_corrected", "world", new_wave_model & new_sky_model)
 
-                tbl = dict_to_table(slit_profile_dict)
-                ad[0].SLITPROFILE = tbl
-
-                profile = _get_profile_func_from_dict(slit_profile_dict)
-                profile_map = make_slitprofile_map(ap, profile,
-                                                   ordermap, slitpos_map,
-                                                   frac_slit_list=params["frac_slit"]
-                                                   )
-
-                ad[0].SLITPROFILE_MAP = profile_map
-
-            elif method == 'column': #New method that uses a running median to find the profile per column
-                profile_map = np.zeros([2048, 2048])
-
-                for i in range(2048):
-                    x1 = i - 64 #Range +/-
-                    x2 = i + 64
-                    if x1 < 0: x1 = 0
-                    if x2 > 2048: x2 = 2048
-
-                    bins, hh0, slit_profile_list = extract_slit_profile(ap,
-                                             ordermap_bpixed, slitpos_map,
-                                             data_minus_flattened,
-                                             x1=x1, x2=x2,
-                                             mode='median',
-                                             #mode = 'biweight_location',
-                                             )
-                    if params["do_ab"]:
-                        profile_x, profile_y = _get_norm_profile_ab(bins, hh0)
-                    else:
-                        profile_x, profile_y = _get_norm_profile(bins, hh0)
-                        # profile = get_profile_func(profile_x, profile_y)
-                    slit_profile_dict = dict(orders=ap.orders_to_extract,
-                                             ab_mode=params["do_ab"],
-                                             slit_profile_list=slit_profile_list,
-                                             profile_x=profile_x,
-                                             profile_y=profile_y)
-                    profile = _get_profile_func_from_dict(slit_profile_dict)
-
-                    profile_map[:,i] = ap.make_profile_column(ordermap, slitpos_map,
-                                                              profile, slice_index=i)
-
-                ad[0].SLITPROFILE_MAP = profile_map
-
-            # Timestamp and update filename
-            #gt.mark_history(ad, primname=self.myself(), keyword=timestamp_key)
-            ad.update_filename(suffix=suffix, strip=True)
-
+        # Timestamping/housekeeping was handled by the super() call
         return adinputs
 
-    def extractSimpleSpec(self, adinputs=None, **params):
+    def cleanReadout(self, adinputs=None, **params):
         """
-        Extract simple 1D spectra from 2D spectral data using predefined apertures.
-
-        This primitive performs a basic spectral extraction by summing flux within
-        predefined slit edges. It uses the SLITEDGE information from a processed
-        flat field to define the extraction apertures.
-
-        The extracted spectra are stored in the 'SPEC1D' attribute as an Astropy
-        Table containing the order numbers and corresponding 1D spectra.
-
-        Returns
-        -------
-        list of AstroData
-            The input list with the first image updated to include the extracted
-            spectra in the 'SPEC1D' attribute and the slit edge information in
-            the 'SLITEDGE' attribute.
-
-        Notes
-        -----
-        - This is a simple extraction method that performs a straight sum of
-          pixels within the defined apertures.
-        - The extraction uses a fractional range of 0.1 to 0.9 of the slit height
-          to avoid edge effects.
-        - The input data should be flat-field corrected before using this method.
-        - The mask from the flat field is applied to the science data.
-        """
-        log = self.log
-        log.debug(gt.log_message("primitive", self.myself(), "starting"))
-        #timestamp_key = self.timestamp_keys[self.myself()]
-        suffix = params["suffix"]
-
-        # from recipe_system import cal_service
-        # caldb = cal_service.set_local_database()
-        # procmode = 'sq' if self.mode == 'sq' else None
-        # c = caldb.get_calibrations(adinputs, caltype="processed_flat", procmode=procmode)
-
-        for ad in adinputs:
-            ad_flat = self._get_ad_flat(ad)
-
-            tbl = ad_flat[0].SLITEDGE
-            ap = Apertures(tbl)
-
-            # FIXME we simply apply mask from ad_flat. Maybe we should we have flatCorrect prmitive?
-            d = np.ma.array(ad[0].data, mask=(ad[0].mask | ad_flat[0].mask) > 0).filled(np.nan)
-            s = ap.extract_spectra_simple(d, f1=0.1, f2=0.9)
-
-            # t = Table(s,
-            #           names=(f"{o}" for o in ap.orders_to_extract))
-            ss = [np.array(s1, dtype='float32') for s1 in s]
-            t = Table([ap.orders_to_extract, ss], names=['orders_initial', 'specs'])
-
-            ad[0].SPEC1D = t
-            ad[0].SLITEDGE = tbl
-
-            # Timestamp and update filename
-            #gt.mark_history(ad, primname=self.myself(), keyword=timestamp_key)
-            ad.update_filename(suffix=suffix, strip=True)
-
-        return adinputs
-
-    def extractSpectraMulti(self, adinputs=None, **params):
-        """
-        Extract multiple 1D spectra at different positions along the slit.
-
-        This method extracts spectra at multiple positions across the slit to capture
-        spatial information. It creates a series of extractions centered on the slit
-        and at positions above and below the center.
-
-        The extraction is performed at multiple slit positions defined by the
-        `n_slice_one_direction` parameter, which determines how many slices to take
-        on either side of the center. The results are stored in a table with
-        'orders', 'multispec', and 'slit_centers' columns.
+        Runs the IGRINSDR code.
 
         Parameters
         ----------
-        nslices: int (odd)
-            number of slices to extract along the length of the slit
-
-        Returns
-        -------
-        list of AstroData
-            The input list with the first image updated to include the multi-slit
-            extractions in the 'SPEC1D_MULTI' attribute. This is an Astropy Table
-            with the following columns:
-            - 'orders': The order numbers
-            - 'multispec': Extracted spectra at different slit positions
-            - 'slit_centers': The relative slit positions of each extraction
-
-        Notes
-        -----
-        - The method currently uses a fixed number of slices (2) on each side of
-          the center.
-        - The extracted spectra can be used for analysis of spatial variations
-          along the slit.
-        - The 'slit_centers' are given in fractional slit height from bottom to top.
+        suffix: str
+            Suffix to be added to output files
         """
         log = self.log
         log.debug(gt.log_message("primitive", self.myself(), "starting"))
-        #timestamp_key = self.timestamp_keys[self.myself()]
-        suffix = params["suffix"]
-        nslices = params["nslices"]
-
-        slices = [(i/nslices, (i+1)/nslices) for i in range(nslices)]
-        slit_centers = [0.5 * (s1 + s2) for (s1, s2) in slices]
-
-        for ad in adinputs:
-            for ext in ad:
-                data = ext.data
-                ap = Apertures(ext.SLITEDGE)
-
-                ss = []
-                for s1, s2 in slices:
-                    s = ap.extract_spectra_simple(data, s1, s2)
-                    ss.append(s)
-                ss = np.array(ss)
-
-                orders = ap.orders_to_extract
-                tbl = Table([orders, [ss[:, i, :] for i in range(ss.shape[1])], [slit_centers]*len(orders)],
-                            names=["orders", "multispec", "slit_centers"])
-
-                ext.SPEC1D_MULTI = tbl
-
-            # Timestamp and update filename
-            #gt.mark_history(ad, primname=self.myself(), keyword=timestamp_key)
-            ad.update_filename(suffix=suffix, strip=True)
-
-        return adinputs
-
-    def extractSpectraSingle(self, adinputs=None, **params):
-        """
-        Extract 1D stellar spectra from 2D spectral data using optimal extraction.
-
-        This method performs optimal extraction of stellar spectra from 2D
-        spectral data, taking into account the spatial profile of the star
-        and the noise characteristics of the detector. The extraction can be
-        performed using different methods and parameters to optimize the
-        signal-to-noise ratio.
-
-        The method performs the following steps:
-        1. Loads flat field and sky data for calibration
-        2. Applies flat field correction
-        3. Performs optimal extraction using the specified method
-        4. Calculates wavelength solution and signal-to-noise ratios
-        5. Returns the extracted 1D spectrum with associated metadata
-
-        Returns
-        -------
-        AstroData
-            A new AstroData object containing the extracted 1D spectrum with
-            the following extensions:
-            - Primary HDU: The extracted 1D spectrum
-            - Variance array: The variance of the extracted spectrum
-            - Wavelengths: The wavelength solution for the spectrum
-            - SN_PER_RESEL: Signal-to-noise ratio per resolution element
-
-        Notes
-        -----
-        - The method requires flat field and sky data to be available through
-          the `_get_ad_flat` and `_get_ad_sky` methods.
-        - The extraction uses the SLITEDGE information to define the extraction
-          apertures.
-        - The wavelength solution is taken from the WVLFIT_RESULTS attribute
-          of the sky data.
-        - The output spectrum includes WCS information in the header for
-          wavelength calibration.
-        """
-        log = self.log
-        log.debug(gt.log_message("primitive", self.myself(), "starting"))
-        timestamp_key = self.timestamp_keys["extractSpectra"]
-        suffix = params["suffix"]
-        extraction_mode = params["extraction_mode"]
-        pixel_per_res_element = params["pixel_per_res_element"]
-
-        adoutputs = []
-        for ad in adinputs:
-            ad_flat = self._get_ad_flat(ad)
-            ad_sky = self._get_ad_sky(ad)
-
-            ap = Apertures(ad_sky[0].SLITEDGE)
-
-            orderflat = ad_flat[0].data
-            data_minus = ad[0].data
-            data_minus_flattened = data_minus / orderflat
-
-            variance_map = ad[0].variance
-
-            ordermap = ad_sky[0].ORDERMAP
-            slitpos_map = ad_sky[0].SLITPOSMAP
-
-            ordermap_bpixed = np.ma.array(ordermap, mask=ad_flat[0].mask > 0).filled(0)
-
-            slitoffset_map = ad_sky[0].SLITOFFSETMAP
-
-            # gain = float(obsset.rs.query_ref_value("gain"))
-            gain = 1.
-
-            profile_map = ad[0].SLITPROFILE_MAP
-
-            _ = extract_spec_using_profile(ap, profile_map,
-                                           variance_map,
-                                           data_minus_flattened,
-                                           orderflat,
-                                           ordermap, ordermap_bpixed,
-                                           slitpos_map,
-                                           slitoffset_map,
-                                           gain,
-                                           extraction_mode=extraction_mode,
-                                           debug=False)
-
-            s_list, v_list, cr_mask, aux_images = _
-
-            wvl_solutions_map = dict(zip(ad_sky[0].WVLSOL["orders"], ad_sky[0].WVLSOL["wavelengths"]))
-
-            wvl_solutions = []
-            sn_list = []
-            for o, s, v in zip(ap.orders_to_extract,
-                               s_list, v_list):
-                wvl = wvl_solutions_map[o]
-                # if pixel_per_res_element is None:
-                if pixel_per_res_element == 0.:
-                    dw = np.gradient(wvl)
-                    _pixel_per_res_element = (wvl/40000.)/dw
-                else:
-                    _pixel_per_res_element = float(pixel_per_res_element)
-
-                # print pixel_per_res_element[1024]
-                # len(pixel_per_res_element) = 2047. But we ignore it.
-
-                with np.errstate(invalid="ignore"):
-                    sn = (s/v**.5)*(_pixel_per_res_element**.5)
-
-                sn_list.append(sn)
-                wvl_solutions.append(wvl)
-
-            # TODO: rather than coerce here, create arrays as float32
-            tbl = Table([ap.orders_to_extract, wvl_solutions, s_list, v_list, sn_list],
-                        names=["orders", "wavelengths", "spec", "variance", "sn_per_res_element"],
-                        dtype=[np.float32] * 5)
-
-            ad[0].SPEC1D = tbl
-
-            shifted = aux_images["shifted"]
-            tbl = Table([shifted._fields, list(shifted)],
-                        names=["type", "array"])
-
-            ad[0].WVLCOR = tbl
-            adout = self._get_spec1d(ad, ad_sky)
-
-            # Timestamp and update filename
-            #gt.mark_history(adout, primname=self.myself(), keyword=timestamp_key)
-            adout.update_filename(suffix=suffix, strip=True)
-            adoutputs.append(adout)
-            adnew = astrodata.create(ad.phu)
-            adnew.append(shifted.image)
-            adnew[0].variance = shifted.variance
-            adnew.update_filename(suffix="_wvlcor", strip=True)
-            adnew.write(overwrite=True)
-
-        self.streams["debug"] = adinputs
-
-        return adoutputs
-
-    def fixHeader(self, adinputs=None, **params):
-        for ad in adinputs:
-            forced_tags = set(ad.phu.get("TAG_FORCED", "").split())
-            for tag in params["tags"]:
-                if tag not in forced_tags:
-                    forced_tags.add(tag)
-            ad.phu["TAG_FORCED"] = " ".join(forced_tags)
-
-            gt.mark_history(ad, primname=self.myself(), keyword="fixHeader")
-            ad.update_filename(suffix=params['suffix'], strip=False)
-
-        return adinputs
-
-    def getInitialWvlsol(self, adinputs=None, **params):
-        """
-        Generate an initial wavelength solution for the observed spectra.
-
-        This method creates a preliminary wavelength calibration by matching
-        identified spectral lines with a reference echellogram. It uses the
-        identified lines from the 'LINEID' attribute and the slit edge information
-        to establish a mapping between pixel positions and wavelengths.
-
-        The method performs the following steps:
-        1. Retrieves identified lines from the 'LINEID' attribute
-        2. Loads the reference echellogram for the appropriate band
-        3. Calculates the initial wavelength solution by matching observed lines
-           with the reference data
-
-        Returns
-        -------
-        list of AstroData
-            The input list with the first image updated to include the initial
-            wavelength solution. The solution is stored in the 'WAVECAL' attribute.
-
-        Notes
-        -----
-        - The method uses a reference echellogram that contains pre-computed
-          wavelength solutions for the instrument.
-        - The band (H or K) is automatically determined from the input data.
-        - This provides an initial solution that may be refined by subsequent
-          calibration steps.
-        """
-        log = self.log
-        log.debug(gt.log_message("primitive", self.myself(), "starting"))
-        #timestamp_key = self.timestamp_keys[self.myself()]
-        suffix = params["suffix"]
-
-        for ad in adinputs:
-            for ext in ad:
-                tgt_spec = ext.SPEC1D
-                df_identified_lines = ext.LINEID.to_pandas()
-                ap = Apertures(ext.SLITEDGE)
-                band = ext.band() # phu["BAND"]
-
-                echellogram_data = get_ref_data(band, "echellogram_data")
-                echellogram = Echellogram.from_dict(echellogram_data)
-
-                # We may use the xpos and ypos to fit the wavelength solution. However,
-                # it is assumed that we do not have many lines to cover whole detector
-                # area thus doing that will may give unstable wavelength solution.
-                # Therefore, we fit affine transform from reference to the target,
-                # transform each orders' x, y position of echellogram (length of 2048;
-                # y position is not actually used), and then fit that to derive a new
-                # wavelength solution.
-
-                dfout = get_xy_of_ref_n_tgt(df_identified_lines, ap, echellogram)
-                xy_list_ref = dfout[["xpos0", "ypos0"]].values # from reference echellogram
-                xy_list_tgt = dfout[["xpos", "ypos"]].values # idntified from the target.
-
-                # find the affine transform.
-                affine_tr, mm = fit_affine_clip(xy_list_ref, xy_list_tgt)
-
-                affine_tr_matrix = affine_tr.get_matrix()
-
-                # we now transform the echellogram with the affine transform.
-
-                orders = tgt_spec["orders"]
-                wvl_sol = get_wvlsol_from_transformed_echellogram(echellogram,
-                                                                  affine_tr_matrix,
-                                                                  orders)
-
-                ext.WVLSOL0 = Table([orders, wvl_sol], names=['orders', 'wavelengths'])
-
-            # Timestamp and update filename
-            #gt.mark_history(ad, primname=self.myself(), keyword=timestamp_key)
-            ad.update_filename(suffix=suffix, strip=True)
-
-        return adinputs
-
-    def identifyLines(self, adinputs=None, **params):
-        """
-        Identify spectral lines by matching observed spectra with reference data.
-
-        This method matches observed spectral lines to known reference lines using
-        a transform function that maps reference pixel positions to target spectrum
-        positions. It uses cross-correlation to determine the optimal alignment
-        between reference and observed spectra.
-
-        The method performs the following steps:
-        1. Retrieves reference spectral data for the appropriate band (H or K)
-        2. Computes a transform between reference and target spectra
-        3. Identifies and matches spectral lines between the reference and observed data
-
-        Notes
-        -----
-        - The method relies on having reference line data available for the
-          appropriate band.
-        - The band (H or K) is automatically determined from the input data.
-        - The transform accounts for both wavelength calibration and any shifts
-          between the reference and observed spectra.
-        """
-        # Given the already identified line in position and wavelength per order,
-        # we try to reidentify lines from the spectrum. To do this, we need to
-        # provide an initial transform function that transform pixel axis in the
-        # reference spectra to that of target spectrum. For now, we use
-        # cross-corrlation of reference spectra to that of the target spectra.
-        log = self.log
-        log.debug(gt.log_message("primitive", self.myself(), "starting"))
-        #timestamp_key = self.timestamp_keys[self.myself()]
-        suffix = params["suffix"]
-
-        for ad in adinputs:
-            for ext in ad:
-                tgt_spec = ext.SPEC1D
-
-                band = ext.band() # phu["BAND"]
-
-                ref_spec = get_ref_data(band, "ref_spec")
-
-                tr_ref_to_tgt = get_offset_transform_between_two_specs(ref_spec, tgt_spec)
-                # a dictionary of transforms by orders.
-
-                l = get_ref_data(band, "identified_lines_v0")
-                identified_lines_ref = IdentifiedLines(l)
-
-                identified_lines_tgt = identified_lines_ref.reidentify_specs(tgt_spec["orders"],
-                                                                             tgt_spec["specs"],
-                                                                             tr_ref_to_tgt)
-
-                tbl = Table.from_pandas(identified_lines_tgt.get_df())
-                ext.LINEID = tbl
-
-            # Timestamp and update filename
-            #gt.mark_history(ad, primname=self.myself(), keyword=timestamp_key)
-            ad.update_filename(suffix=suffix, strip=True)
-
-        return adinputs
-
-    def identifyMultiline(self, adinputs=None, **params):
-        """
-        Identify multiple spectral lines across different slit positions.
-
-        This method identifies spectral lines in the extracted spectra from
-        multiple slit positions. It uses reference OH lines to identify and
-        fit lines in the observed spectra, taking into account the initial
-        wavelength solution.
-
-        The method performs the following steps:
-        1. Loads the initial wavelength solution from the 'WVLSOL0' attribute
-        2. Retrieves reference OH lines for the appropriate band
-        3. Matches observed lines with reference lines using the initial
-           wavelength solution
-        4. Fits the identified lines to improve the wavelength calibration
-
-        Returns
-        -------
-        list of AstroData
-            The input list with the first image updated to include identified
-            lines information. The results are stored in the 'MULTILINE' attribute.
-
-        Notes
-        -----
-        - The method is particularly useful for echelle spectrographs with
-          multiple spectral orders.
-        - It relies on the presence of OH sky lines for accurate wavelength
-          calibration.
-        - The band (H or K) is automatically determined from the input data.
-        """
-        from operator import itemgetter
-        from scipy.interpolate import interp1d
-
-        log = self.log
-        log.debug(gt.log_message("primitive", self.myself(), "starting"))
-        #timestamp_key = self.timestamp_keys[self.myself()]
-        suffix = params["suffix"]
-
-        for ad in adinputs:
-            band = ad.band()
-
-            # prepare line fitting. Reference lines are read and we will define
-            # _fit function which will fit lines given a list of spectrum. _fit
-            # will be applied to spectra of different slit positions.
-
-            wvlsol0 = ad[0].WVLSOL0
-            orders, wvlsol = wvlsol0["orders"], wvlsol0["wavelengths"]
-            wvlsol_by_order = dict(zip(orders, wvlsol))
-
-            ref_file = get_ref_path(band, "ref_lines_oh") # "ref_lines_oh.fits"
-            tbl = Table.read(ref_file.open("rb"), format="fits") # "ref_lines_oh.fits"
-            df_ref_data0 = tbl.to_pandas()
-
-            df_ref_data0["kind"] = "oh"
-
-            # now load hitran if band is K
-            if band == "K":
-                import json
-                ref_file = get_ref_path(band, "ref_lines_hitran_json")
-                j = json.load(ref_file.open())
-                dff = []
-                for o, v in j.items():
-                    _df = pd.DataFrame(v)
-                    _df["order"] = o
-                    dff.append(_df)
-                df = pd.concat(dff)
-                # df_ref_data0 : order  gid  lid        um
-
-                next_gid = 10**int(np.ceil(np.log10(len(df_ref_data0)))+1)
-
-                df_hitran = pd.DataFrame(dict(order=df["order"].astype(int),
-                                              um=df["wavelength"],
-                                              gid=np.arange(len(df))+next_gid,
-                                              kind="hitran"
-                                              )
-                                         )
-
-                df_ref_data0 = pd.concat([df_ref_data0, df_hitran],
-                                         axis=0, ignore_index=True)
-            else:
-                pass
-
-            x = np.arange(2048)
-            # for each order, add pixel coordinate from the initial wvlsol
-            for order, grouped in df_ref_data0.groupby("order"):
-                wvl = wvlsol_by_order.get(order, None)
-                if wvl is not None:
-                    knots = interp1d(wvl, x,
-                                     bounds_error=False, assume_sorted=True, fill_value=np.nan)
-                    df_ref_data0.loc[grouped.index, "pixel"] = knots(grouped["um"])
-
-            # flags groups that any of the line in the group has a pixel value of nan.
-            msk = df_ref_data0.groupby("gid")["pixel"].apply(lambda pixels:
-                                                            np.all(np.isfinite(pixels)))
-            # msk has an index of "gid". We will filter the dataframe using this mask.
-            # Note that there can be multiple rows wit same gid, and indexing with mask
-            # gives a warning of
-
-            # Boolean Series key will be reindexed to match DataFrame index
-
-            # FIXME check if there is a better way of doing this.
-            df_ref_data = df_ref_data0.set_index("gid")[msk].reset_index()
-
-            # The filtered df_ref_data should only have valid pixels.
-
-            sigma_init_map = dict(hitran=5)
-
-            def _fit(df_ref_data, spec_by_order):
-                # we prepare a dataframe index of (order, gid)
-                grouped = df_ref_data.groupby(["order", "gid"])
-                df_fit = pd.DataFrame(dict(initial_mean_pixel=grouped["pixel"].mean(),
-                                           wavelength=grouped["um"].mean()))
-
-                fitted_line_location = pd.Series(index=df_ref_data.index) # initially set to nan
-
-                # For each group, we fit the sliced data with multiple gaussian.
-                for (o, gid), grp in grouped:
-                    if (s := spec_by_order.get(o, None)) is not None:
-                        sigma_pixel = sigma_init_map.get(grp["kind"].iloc[0], 1.5)
-                        r = fit_gaussian_group(x, s, grp["pixel"], sigma_pixel)
-
-                        # add column for the fit parameter
-                        df_fit.loc[(o, gid), ["shift", "sigma", "height", "baseline"]] = r[0]
-                        # add column for fitted pixel position
-                        df_fit.loc[(o, gid), "fitted_pixel"] = df_fit.loc[(o, gid), "initial_mean_pixel"] + r[0][0]
-                        fitted_line_location[grp.index] = grp["pixel"] + r[0][0]
-
-                return df_fit, fitted_line_location
-
-            # fit lines in the spectrum of the slit center
-            multi_spec = ad[0].SPEC1D_MULTI
-            slit_centers = multi_spec["slit_centers"][0].astype("float32")
-            i_slit_center = len(slit_centers) // 2
-
-            spec_data = multi_spec["multispec"][:, i_slit_center, :]
-            spec_by_order = dict(zip(multi_spec["orders"], spec_data))
-
-            df_fit_list = []
-            df_fit, fitted_line_location0 = _fit(df_ref_data, spec_by_order)
-            df_fit_list.append((slit_centers[i_slit_center], df_fit))
-
-            # Now we do lower and upper part of the slit
-            for i_range in [range(0, i_slit_center)[::-1], # lower part of the slit
-                            range(i_slit_center+1, len(slit_centers)) # upper part of the slit
-                            ]:
-                # for the start of upper and lower parts, the initial location of
-                # lines are from the slit center.
-                fitted_line_location = fitted_line_location0
-                for i in i_range:
-                    # we update the pixel location from the previous fit
-                    df_ref_data_updated = df_ref_data.copy(deep=False)
-                    df_ref_data_updated["pixel"] = fitted_line_location
-
-                    spec_data = multi_spec["multispec"][:, i, :]
-                    spec_by_order = dict(zip(multi_spec["orders"], spec_data))
-
-                    df_fit, fitted_line_location = _fit(df_ref_data, spec_by_order)
-                    df_fit_list.append((slit_centers[i], df_fit))
-
-
-            df_fit_list.sort(key=itemgetter(0))
-            df_fit_master = pd.concat([df_fit for _, df_fit in df_fit_list],
-                                      keys=[c for c, _ in df_fit_list],
-                                      names=["slit_center"],
-                                      axis=0)
-
-            tbl = Table.from_pandas(df_fit_master.reset_index())
-            ad[0].LINEFIT = tbl
-
-            # Timestamp and update filename
-            #gt.mark_history(ad, primname=self.myself(), keyword=timestamp_key)
-            ad.update_filename(suffix=suffix, strip=True)
-
-        return adinputs
-
-    def identifyOrders(self, adinputs=None, **params):
-        """
-        Identify spectral orders by cross-correlating with reference spectra.
-
-        This method matches extracted 1D spectra to known reference orders using
-        cross-correlation. It determines the correct order numbers and any
-        necessary shifts between the observed and reference spectra.
-
-        The method processes the input spectra as follows:
-        1. Compares each extracted spectrum with reference spectra using cross-correlation
-        2. Filters bright lines to improve correlation matching
-        3. Determines the most likely order assignments based on correlation peaks
-        4. Estimates any systematic shifts between observed and reference spectra
-
-        Returns
-        -------
-        list of AstroData
-            The input list with the first image updated to include order identification
-            information. The results are stored in the 'ORDER_TABLE' attribute.
-
-        Notes
-        -----
-        - The method is particularly focused on the central ~10 orders for robust
-          identification.
-        - A threshold is applied to ensure reliable order identification.
-        - The reference spectra are filtered to prevent bright lines from dominating
-          the correlation.
-        - The band (H or K) is automatically determined from the input data.
-        """
-        # Given the extracted spectrum, we compare this with reference spectrum
-        # to figure which aperture corresponds to which order. We basically
-        # cross-correlat the spectrum of a given aperture with all the spectra
-        # in the reference spectra, and found the order that gives a maximum
-        # cross-correlation. To preven the spectrum to sensitive to the bright
-        # lines, we filter the spectrum before the cross-correlation. The
-        # filtering basically clips large values. For each aperture, what we
-        # get is an delta order from the initial guess. The delta order is
-        # estimated for about ~10 aperture near the center, and we delta order
-        # with maximum occurence given that number of occurence is larger than
-        # the threshold. As a result, we identify which aperture corresponds to
-        # which order and how much shift need to be applied to the reference
-        # spectra to match the given spectra. The shift is measure for the ~10 order
-        # in the center, though.
-        log = self.log
-        log.debug(gt.log_message("primitive", self.myself(), "starting"))
-        #timestamp_key = self.timestamp_keys[self.myself()]
-        suffix = params["suffix"]
-
-        for ad in adinputs:
-            for ext in ad:
-                spec1d = ext.SPEC1D
-
-                s_list_ = spec1d["specs"]
-                s_list = [np.array(s, dtype=np.float64) for s in s_list_]
-
-                band = ext.band() # phu["BAND"]
-
-                orders_ref, s_list_ref = get_ref_spectra(band)
-
-                # match the orders of s_list_src & s_list_dst
-                new_orders, indx_shift_dict = match_orders(orders_ref, s_list_ref,
-                                                           s_list)
-
-                # indx in indx_shift_dict should be a real order
-                spec1d["orders"] = new_orders
-                # to make it a shift from the reference spectrum, we negate the shift.
-                spec1d["shift_from_ref"] = [-indx_shift_dict.get(o, np.nan) for o in spec1d["orders"]]
-
-                order_map = dict(zip(spec1d["orders_initial"], new_orders))
-                ext.SLITEDGE["order"] = [order_map[o] for o in ext.SLITEDGE["order"]]
-
-            # Timestamp and update filename
-            #gt.mark_history(ad, primname=self.myself(), keyword=timestamp_key)
-            ad.update_filename(suffix=suffix, strip=True)
-
-        return adinputs
-
-    def makeABOld(self, adinputs=None, **params):
-        """
-        Process and combine A-B nod pairs for background subtraction.
-
-        This method processes A-B nod pairs by splitting the input data into
-        A and B positions, stacking each position separately, and then
-        performing background subtraction between them.
-
-        The method performs the following steps:
-        1. Splits the input data into A and B nod positions
-        2. Stacks the frames for each position separately
-        3. Performs background subtraction between A and B stacks
-        4. Applies additional processing like level removal and amplifier-wise
-           variance correction
-
-        Notes
-        -----
-        - This method is typically used for nod-and-shuffle observations to
-          remove sky background and detector artifacts.
-        - The input data should contain an even number of frames, alternating
-          between A and B positions.
-        - The method preserves the header information from the first A position
-          in the output.
-        """
-        log = self.log
-        log.debug(gt.log_message("primitive", self.myself(), "starting"))
-        #timestamp_key = self.timestamp_keys[self.myself()]
-        suffix = params["suffix"]
+        timestamp_key = self.timestamp_keys[self.myself()]
+        sfx = params["suffix"]
+        flat = params["flat"]
         remove_level = params["remove_level"]
         remove_amp_wise_var = params["remove_amp_wise_var"]
 
-        adinputsA, adinputsB = splitAB(adinputs)
+        if flat is None:
+            flat_list = self.caldb.get_processed_flat(adinputs)
+        else:
+            flat_list = (flat, None)
 
-        stackedA = self._stackFrames(adinputsA).pop()
-        stackedB = self._stackFrames(adinputsB).pop()
+        flat_masks = {}
+        for ad, flat, origin in zip(*gt.make_lists(adinputs, *flat_list,
+                                    force_ad=(1,))):
+            try:
+                mask = flat_masks[flat.filename]
+            except KeyError:
+                mask = reassemble_ad(flat, shape=ad[0].shape)[0].mask
+                flat_masks[flat.filename] = mask
+
+            # Do the division
+            origin_str = f" (obtained from {origin})" if origin else ""
+            log.stdinfo(f"{ad.filename}: using the mask from the flat "
+                         f"{flat.filename}{origin_str}")
+            # "mask" is the good pixels
+            ad[0].data = remove_pattern(ad[0].data, mask=(mask & DQ.unilluminated == 0),
+                                        remove_level=remove_level,
+                                        remove_amp_wise_var=remove_amp_wise_var)
+            # Why is the mask not passed here?
+            ad[0].variance = remove_pattern(ad[0].variance, remove_level=1,
+                                            remove_amp_wise_var=False)
+
+            # Timestamp and update the filename
+            gt.mark_history(ad, primname=self.myself(), keyword=timestamp_key)
+            ad.update_filename(suffix=sfx, strip=True)
+
+        return adinputs
+
+    def correctFlexure(self, adinputs=None, **params):
+        """
+        Correct the flexure. This can be skipped using the
+        "skip_primitive" recipe-level parameter.
+
+        Weirdly though, the main code calls estimate_flexure if
+        correct_flexure=False!?
+
+        Parameters
+        ----------
+        suffix: str
+            Suffix to be added to output files
+        """
+        log = self.log
+        log.debug(gt.log_message("primitive", self.myself(), "starting"))
+        #timestamp_key = self.timestamp_keys[self.myself()]
+        sfx = params["suffix"]
 
         ad_sky = self._get_ad_sky(adinputs[0])
-        mask = ad_sky[0].ORDERMAP != 0
+        adinputs = estimate_flexure(adinputs, ad_sky, adinputs[0].exposure_time())
+        for ad in adinputs:
+            # Timestamp and update the filename
+            #gt.mark_history(ad, primname=self.myself(), keyword=timestamp_key)
+            ad.update_filename(suffix=sfx, strip=True)
+
+        return adinputs
+
+    def derippleFlat(self, adinputs=None, **params):
+        """
+
+        Parameters
+        ----------
+        suffix: str
+            Suffix to be added to output files
+        envelope_order: int
+            Degree of the per-order complex envelope polynomial.
+        snr_min: float
+            Correct an order whose own ripple S/N is at least this.
+        snr_weak: str (two comma-separated floats)
+            Also correct an order with S/N >= the first value the combined
+            S/N of it and its two neighbours (root sum of squares) is at
+            least the second value.
+        """
+        log = self.log
+        log.debug(gt.log_message("primitive", self.myself(), "starting"))
+        timestamp_key = self.timestamp_keys[self.myself()]
+        sfx = params["suffix"]
+        env_order = params["envelope_order"]
+        snr_min = params["snr_min"]
+        snr_weak, snr_group = [float(i) for i in params["snr_weak"].split(',')]
+
+        for ad in adinputs:
+            all_data = np.empty((len(ad), 2048), dtype=np.float32)
+            for i, ext in enumerate(ad):
+                values = np.ma.median(
+                    np.ma.masked_array(ext.data, mask=ext.mask), axis=0)
+                all_data[i] = np.where(values.mask, np.nan, values)
+
+            waves = np.array([m(np.arange(2048))
+                              for m in xdtools.initial_wave_models(ad)])
+
+            retdict = deripple(all_data, waves, ad.hdr['SPECORDR'][0],
+                               envelope_degree=env_order, snr_min=snr_min,
+                               snr_weak=snr_weak, snr_group=snr_group)
+            for ext, ripple in zip(ad, retdict['ripple']):
+                ext.data /= (1 + ripple)
+                ext.variance /= (1 + ripple) ** 2
+
+            # Timestamp and update the filename
+            gt.mark_history(ad, primname=self.myself(), keyword=timestamp_key)
+            ad.update_filename(suffix=sfx, strip=True)
+
+        return adinputs
+
+    def determineDistortion(self, adinputs=None, **params):
+        """
+        Maps the distortion on a detector by tracing lines perpendicular to the
+        dispersion direction. Then it fits a 2D Chebyshev polynomial to the
+        fitted coordinates in the dispersion direction. The distortion map does
+        not change the coordinates in the spatial direction.
+
+        The Chebyshev2D model is stored as part of a gWCS object in each
+        `nddata.wcs` attribute, which gets mapped to a FITS table extension
+        named `WCS` on disk.
+
+
+        Parameters
+        ----------
+        suffix :  str
+            Suffix to be added to output files.
+        spatial_order : int
+            Order of fit in spatial direction.
+        spectral_order : int
+            Order of fit in spectral direction.
+        id_only : bool
+            Trace using only those lines identified for wavelength calibration?
+        min_snr : float
+            Minimum signal-to-noise ratio for identifying lines (if
+            id_only=False).
+        nsum : int
+            Number of rows/columns to sum at each step.
+        step : int
+            Size of step in pixels when tracing.
+        max_shift : float
+            Maximum orthogonal shift (per pixel) for line-tracing (unbinned).
+        max_missed : int
+            Maximum number of steps to miss before a line is lost.
+        min_line_length: float
+            Minimum length of traced feature (as a fraction of the tracing dimension
+            length) to be considered as a useful line.
+        debug_reject_bad: bool
+            Reject lines with suspiciously high SNR (e.g. bad columns)?
+        debug: bool
+            plot arc line traces on image display window?
+        debug_min_points_per_trace: int
+            minimum number of points required for a trace to be considered
+            valid
+        debug_min_relative_peak_height: float
+            minimum height of a peak relative to the its initial value during
+            the tracing
+        """
+        log = self.log
+        log.debug(gt.log_message("primitive", self.myself(), "starting"))
+        timestamp_key = self.timestamp_keys[self.myself()]
+        sfx = params["suffix"]
+        disp_order = params["dispersion_order"]
+        spat_order = params["spatial_order"]
+        xd_order = params["xdorder_order"]
+        id_only = params["id_only"]
+        fwidth = params["fwidth"]
+        min_snr = params["min_snr"]
+        nsum = params["nsum"]
+        step = params["step"]
+        max_shift = params["max_shift"]
+        max_missed = params["max_missed"]
+        min_line_length = params["min_line_length"]
+        debug_reject_bad = params["debug_reject_bad"]
+        debug = params["debug"]
+        min_points = params.get("debug_min_points_per_trace", 0)
+        min_relative_height = params.get("debug_min_relative_peak_height", 0.)
+        xpix = np.arange(2048)
+
+        for ad in adinputs:
+            slitlengths_asec = dict(zip(ad.MDF['specorder'],
+                                        ad.MDF['slitlength_asec']))
+
+            data_to_fit = []
+            xbin, ybin = ad.detector_x_bin(), ad.detector_y_bin()
+            nlines = 0
+            for ext, spec_order in zip(ad, spec_orders := ad.hdr['SPECORDR']):
+                dispaxis = 2 - ext.dispersion_axis()  # python sense
+                direction = "row" if dispaxis == 1 else "column"
+                peak_to_centroid_func = self._convert_peak_to_centroid(ext)
+                # The peak-to-centroid function always takes the dispersion
+                # coordinate as its first argument, but in_coords and
+                # ref_coords are always (x, y), so provide a single interface
+                # to handle both orientations
+                if dispaxis == 0:
+                    convert_to_centroid = lambda x, y: (x, peak_to_centroid_func(y, x))
+                else:
+                    convert_to_centroid = lambda x, y: (peak_to_centroid_func(x, y), y)
+
+                # Here's a lot of input-checking
+                start = ext.shape[1 - dispaxis] // 2
+
+                # This is identical to the code in determineWavelengthSolution()
+                if fwidth is None:
+                    data, mask, variance, extract_info = peak_finding.average_along_slit(
+                        ext, center=start, nsum=nsum)
+                    fwidth = peak_finding.estimate_peak_width(data, boxcar_size=30)
+                    log.stdinfo(f"Estimated feature width: {fwidth:.2f} pixels")
+
+                data, mask, variance, extract_info = peak_finding.average_along_slit(
+                    ext, center=start, nsum=nsum)
+                coeffs = [f"{key}: {value:.2f}" for key, value in
+                          zip(extract_info.param_names,
+                              extract_info.parameters)]
+                log.stdinfo(f"Extracting 1D spectrum for order {spec_order}")
+                log.stdinfo(f"  ±{nsum / 2:.1f} {direction}s "
+                            "around polynomial with " + ", ".join(coeffs))
+
+                initial_peaks, peak_values, _ = peak_finding.find_wavelet_peaks(
+                    data, fwidth=fwidth, mask=mask & DQ.not_signal,
+                    variance=variance, min_snr=min_snr, reject_bad=debug_reject_bad,
+                    pinpoint_index=-1)
+
+                if len(initial_peaks):
+                    rwidth = peak_finding.ricker_widths(fwidth)[-1]
+                    slit_edges = [am.table_to_model(row) for row in ext.SLITEDGE]
+                    slit_length = np.mean(slit_edges[1](xpix) - slit_edges[0](xpix))
+                    slit_length_frac = slit_length / ext.shape[1 - dispaxis]
+
+                    traces = []
+                    for peak, peak_value in zip(initial_peaks, peak_values):
+                        # Need to start midway along the slit, which varies
+                        # along the dispersion axis. `extract_info` here is the
+                        # polynomial describing that midway line.
+                        start = extract_info(peak)
+                        try:
+                            traces.extend(tracing.trace_lines(
+                                ext, axis=1 - dispaxis,
+                                start=start, initial=[peak],
+                                rwidth=rwidth, halfwidth=max(fwidth // 2, 2), step=step,
+                                nsum=nsum, max_missed=max_missed,
+                                initial_tolerance=None,
+                                max_shift=max_shift * ybin / xbin,
+                                viewer=self.viewer if debug else None,
+                                min_line_length=min_line_length * slit_length_frac,
+                                min_peak_value=min_relative_height * peak_value))
+                        except ValueError:  # too close to edge
+                            pass
+
+                    # Remove traces with too few points
+                    traces = [trace for trace in traces if len(trace) >= min_points]
+                    log.stdinfo(f"Traced {len(traces)} lines from "
+                                f"{len(initial_peaks)} peaks")
+
+                    # List of traced peak positions
+                    in_coords = np.array([coord for trace in traces for
+                                          coord in trace.input_coordinates()]).T
+                    if in_coords.size == 0:
+                        # Don't need a warning that there are no traces
+                        continue
+
+                else:
+                    # Don't need a warning that there were no peaks
+                    continue
+
+                # List of "reference" positions (i.e., the coordinate
+                # perpendicular to the line remains constant at its initial value
+                ref_coords = np.array([coord for trace in traces for
+                                       coord in trace.reference_coordinates()]).T
+
+                # Convert all coordinates from peaks to centroids
+                in_coords = np.asarray(convert_to_centroid(*in_coords))
+                ref_coords = np.asarray(convert_to_centroid(*ref_coords))
+
+                shift = ref_coords[1-dispaxis] - in_coords[1-dispaxis]
+                slitpos = ext.wcs.get_transform('pixels', 'slitpos')(*in_coords)[dispaxis]
+                data_to_fit.extend(list(zip(*[ref_coords[1-dispaxis], slitpos,
+                                              [spec_order] * len(shift), shift])))
+                nlines += len(traces)
+
+            xref, slitpos, order, shift = np.asarray(data_to_fit).T
+            linefit = Table([xref, slitpos, order, -shift],
+                            names=["initial_mean_pixel", "slit_center",
+                                   "order", "offset"],
+                            dtype=[np.float32, np.float32, int, np.float32])
+            ad.LINEFIT = linefit
+            log.stdinfo(f"Fitting {nlines} lines across all orders")
+            good = np.logical_and(abs(slitpos) < 0.5, abs(slitpos) > 0.001)
+            xref = xref[good]
+            slitpos = slitpos[good]
+            order = order[good]
+            shift = shift[good]
+
+            # As with determineDistortion(), we fit to the shift
+            fit_it = LSQFitterWithOutlierRemoval3D(outlier_func=sigma_clip,
+                                                   niter=3)
+            m_init = Chebyshev3D(x_degree=disp_order, y_degree=spat_order,
+                                 z_degree=xd_order,
+                                 x_domain=(0, 2047), y_domain=(-0.5, 0.5),
+                                 z_domain=(min(spec_orders), max(spec_orders)))
+            # Set all coefficients that do not have a slitpos term to be zero
+            # as we want the model to produce no shift at the slit centre
+            for p in m_init.param_names:
+                if p[3] == "0":  # Chebyshev order of spatial component
+                    getattr(m_init, p).fixed = True
+
+            # Compute 3D polynomial from x->x' and its inverse
+            # Map from the actual pixel location to the reference (vertical)
+            m_final, fwd_mask = fit_it(m_init, xref-shift, slitpos, order, shift)
+            # Put in the linear term so this is a proper coordinate transformation
+            m_final.c0_0_0 = m_final.c1_0_0 = 1023.5
+            fwd_rms = np.std((m_final(xref-shift, slitpos, order) - xref)[~fwd_mask])
+            niter = fit_it.fit_info['niter']
+            log.stdinfo(f"Forward rms={fwd_rms:.3f} pixels with "
+                        f"{fwd_mask.sum()}/{xref.size} outliers in {niter} iterations")
+            # And the reverse
+            m_inverse, inv_mask = fit_it(m_init, xref, slitpos, order, -shift)
+            m_inverse.c0_0_0 = m_inverse.c1_0_0 = 1023.5
+            inv_rms = np.std((m_inverse(xref, slitpos, order) - (xref-shift))[~inv_mask])
+            niter = fit_it.fit_info['niter']
+            log.stdinfo(f"Inverse rms={inv_rms:.3f} pixels with "
+                        f"{inv_mask.sum()}/{xref.size} outliers in {niter} iterations")
+
+            volfit = Table([m_final.param_names, m_final.parameters,
+                            m_inverse.parameters],
+                           names=["parameter", "forward", "inverse"])
+            ad.VOLFIT = volfit
+
+            # Now add a 2D model to each extension's gWCS, which also
+            # converts the y-coordinate to uniformly-sized pixels.
+            for ext, order in zip(ad, spec_orders):
+                slitlen_pix = slitlengths_asec[order] / ext.pixel_scale()
+                pixscale = ext.pixel_scale()
+                model = models.Mapping((0, 1, 1)) | (
+                        am.reduce_dimensionality(m_final, z=order) &
+                        models.Identity(1))
+                model.inverse = models.Mapping((0, 1, 1)) | (
+                        am.reduce_dimensionality(m_inverse, z=order) &
+                        models.Identity(1))
+                try:
+                    frame_index = ext.wcs.available_frames.index("distortion_corrected")
+                except ValueError:
+                    pass
+                else:
+                    log.warning("Deleting existing distortion model in "
+                                f"{ad.filename} order {spec_order}")
+                    ext.wcs = ext.wcs.__class__(
+                        ext.wcs.pipeline[:frame_index - 1] +
+                        [(ext.wcs.pipeline[frame_index - 1].frame,
+                          ext.wcs.pipeline[frame_index].transform)] +
+                        ext.wcs.pipeline[frame_index + 1:]
+                    )
+
+                # We form a chain of coordinate frames: pixels -> rectified ->
+                # slitpos -> distcorr_slitpos -> distortion_corrected. The
+                # "distcorr_slitpos" frame is in (corrected_x, slitpos) units.
+                # This may be useful later.
+                distcorr_inter_frame = copy.copy(ext.wcs.slitpos)
+                distcorr_inter_frame.name = "distcorr_slitpos"
+                distcorr_frame = cf.Frame2D(name="distortion_corrected")
+                ext.wcs.insert_frame('slitpos', model, distcorr_inter_frame)
+                ext.wcs.insert_frame(distcorr_inter_frame.name,
+                                     models.Identity(1) & models.Scale(slitlen_pix),
+                                     distcorr_frame)
+
+                # And update the "SKY" model to still give output coordinates
+                # in arcseconds; the "distortion_corrected" frame is in
+                # uniformly-sized pixels.
+                ext.wcs = am.replace_submodel_in_gwcs(ext.wcs, "SKY",
+                                                      models.Scale(pixscale))
+
+            del ad.MDF
+            gt.mark_history(ad, primname=self.myself(), keyword=timestamp_key)
+            ad.update_filename(suffix=sfx, strip=True)
+
+        return adinputs
+
+    def determineWavelengthSolution(self, adinputs=None, **params):
+        log = self.log
+        log.debug(gt.log_message("primitive", self.myself(), "starting"))
+        timestamp_key = self.timestamp_keys[self.myself()]
+        nsum = params["nsum"]
+        min_snr = params["min_snr"]
+        in_vacuo = params["in_vacuo"]
+        arc_file = params["linelist"]
+        xdeg = params["dispersion_order"]
+        ydeg = params["xdorder_order"]
+        maxdeg = params["max_order"]
+        debug_plot = params["debug_plot"]
+        sfx = params["suffix"]
+
+        # The stddev for unresolved lines (empirically determined from fits)
+        sigma_unres = 1.25
+
+        # We do some hacking here so that we can use the Linelist class to
+        # handle air-to-vacuum conversions. The "weights" column is actually
+        # the Gaussian width
+        if arc_file is not None:
+            try:
+                linelists = [wavecal.LineList(f) for f in arc_file.split(",")]
+            except OSError:
+                log.warning(f"Cannot read file {arc_file} - "
+                            "using default linelist")
+                arc_file = None
+            else:
+                log.stdinfo(f"Read arc line list(s) {arc_file}")
+
+        for ad in adinputs:
+            spec_orders = ad.hdr['SPECORDR']
+            # 2D spectra means sky lines, 1D spectra means telluric lines
+            sky = len(ad[0].shape) == 2
+            if arc_file is None:
+                linelists = self._get_linelist(ad=ad)
+                ref_waves = np.hstack([l.wavelengths(in_vacuo=in_vacuo, units=u.nm)
+                                       for l in linelists])
+                if sky:
+                    # Construct arrays of line wavelengths in the units we want, and their
+                    # widths in pixels, and we don't need to access the LineList again
+                    idx = ref_waves.argsort()
+                    ref_waves = ref_waves[idx]
+                    ref_sigpx = np.hstack([[sigma_unres] * len(l) if l.weights is None else l.weights
+                                           for l in linelists])[idx]
+
+            # First pass to extract spectra and get global shift
+            if sky:
+                spectra = []
+                for ext in ad:
+                    data, mask, variance, extract_info = peak_finding.average_along_slit(
+                        ext, center=1024, nsum=nsum)
+                    output_frame = ext.wcs.output_frame.frames[0]
+                    wcs = gWCS([(adwcs.pixel_frame(1), am.get_named_submodel(ext.wcs.forward_transform, "WAVE")),
+                                (output_frame, None)])
+                    spectra.append(ext.nddata.__class__(
+                        data=data, mask=mask, variance=variance, wcs=wcs))
+                    wavecal_obj = IGRINSWavecal(spectra, spec_orders[0], log=self.log)
+                    wavecal_obj.ref_waves = ref_waves
+                    identify_lines = partial(wavecal_obj.identify_sky_lines, ref_sigpx=ref_sigpx)
+                global_shift = wavecal_obj.apply_global_shift()
+                log.stdinfo(f"{ad.filename}: global shift of {global_shift} "
+                            "pixels from cross-correlation")
+            else:
+                wavecal_obj = IGRINSWavecal(ad, spec_orders[0], log=self.log)
+                wavecal_obj.ref_waves = ref_waves
+                identify_lines = wavecal_obj.identify_telluric_lines
+
+            wavecal_obj.filename = ad.filename
+            for idx in range(len(ad)):
+                for k, v in identify_lines(idx, min_snr=min_snr).items():
+                    try:
+                        wavecal_obj.fitted_lines[k].extend(v)
+                    except KeyError:
+                        wavecal_obj.fitted_lines[k] = v
+
+            # Now perform the fit and attach WAVECAL table
+            wavecal_obj.create_2d_wavelength_solution(xdeg, ydeg, maxdeg, sigma_clip)
+            log.stdinfo(f"Rejected {wavecal_obj.fitted_mask.sum()}/"
+                        f"{wavecal_obj.fitted_mask.size} lines/groups "
+                        f"for final rms = {wavecal_obj.fitted_rms:.4f} nm")
+            ad.WAVECAL = wavecal_obj.create_fit_table(in_vacuo=in_vacuo)
+
+            # Create the wavelength models
+            if hasattr(ad, 'MDF'):
+                slitlengths_asec = dict(zip(ad.MDF['specorder'],
+                                            ad.MDF['slitlength_asec']))
+
+            axis_name = "WAVE" if in_vacuo else "AWAV"
+            for ext, spec_order in zip(ad, ad.hdr['SPECORDR']):
+                try:
+                    spectral_frame = ext.wcs.output_frame.frames[0]
+                except AttributeError:
+                    output_frame = ext.wcs.output_frame
+                    slit_model = None
+                else:
+                    new_spectral_frame = cf.SpectralFrame(
+                        axes_order=spectral_frame.axes_order,
+                        unit=spectral_frame.unit, axes_names=(axis_name,),
+                        name=adwcs.frame_mapping[axis_name].description)
+                    spatial_frame = cf.CoordinateFrame(naxes=1, axes_type="SPATIAL",
+                                                       axes_order=(1,), unit=[u.arcsec],
+                                                       name="SPATIAL")
+                    output_frame = cf.CompositeFrame([new_spectral_frame, spatial_frame], name="world")
+                    slit_model = models.Scale(slitlengths_asec[spec_order], name="SKY")
+
+                cheb1d = am.reduce_dimensionality(wavecal_obj.fitted_model, y=spec_order)
+                for p, v in zip(cheb1d.param_names, cheb1d.parameters):
+                    if p.startswith("c"):
+                        setattr(cheb1d, p, v / spec_order)
+                cheb1d.inverse = am.make_inverse_chebyshev1d(cheb1d, max_deviation=0.01)
+                cheb1d.name = "WAVE"
+                transform = (cheb1d & slit_model) if slit_model else cheb1d
+                ext.wcs = gWCS(ext.wcs.pipeline[:-2] +
+                               [(ext.wcs.pipeline[-2].frame, transform),
+                                (output_frame, None)])
+
+            if debug_plot:
+                if sky:
+                    slit_edges = [am.table_to_model(row) for ext in ad for row in ext.SLITEDGE]
+                    y1 = [detsec.y1 for detsec in ad.detector_section()]
+                    edges = lambda idx, x: (slit_edges[idx*2](x) + y1[idx],
+                                            slit_edges[idx*2+1](x) + y1[idx])
+                else:
+                    edges = lambda idx, x: (np.full_like(x, spec_orders[0]+idx-0.4, dtype=float),
+                                            np.full_like(x, spec_orders[0]+idx+0.4, dtype=float))
+                wavecal_obj.make_debug_plot(edges)
+
+            # Timestamp and update filename
+            gt.mark_history(ad, primname=self.myself(), keyword=timestamp_key)
+            ad.update_filename(suffix=sfx, strip=True)
+
+        return adinputs
+
+    def display(self, adinputs=None, **params):
+        log = self.log
+        log.debug(gt.log_message("primitive", self.myself(), "starting"))
+
+        for ad in adinputs:
+            if 'TRANSFRM' in ad.phu.keys():
+                ad_tiled = _tile_up(ad)
+                adoutputs = super().display([ad_tiled], **params)
+
+            elif 'CUTSLITS' in ad.phu.keys():
+                # reasemble the cut slits into a single image for display
+                ad_whole = reassemble_ad(ad)
+                adoutputs = super().display([ad_whole], **params)
+            else:
+                adoutputs = super().display([ad], **params)
+
+        return adoutputs
+
+    def distortionCorrect(self, adinputs=None, **params):
+        """
+        Corrects optical distortion in science frames, using a distortion map
+        that has previously been attached to each input's WCS by
+        attachWavelengthSolution.
+
+        This IGRINS-2 specific version copes with the fact that the origin of
+        the distortion-corrected frame is in the middle of the slit, so having
+        the origin of the output frame at (0, 0) will result in the bottom
+        half of the slit being cropped. We therefore specify an origin when
+        resampling.
+
+        Parameters
+        ----------
+       suffix : str
+            Suffix to be added to output files.
+        interpolant : str
+            Type of interpolant
+        subsample : int
+            Pixel subsampling factor.
+        dq_threshold : float
+            The fraction of a pixel's contribution from a DQ-flagged pixel to
+            be considered 'bad' and also flagged.
+       """
+        log = self.log
+        log.debug(gt.log_message("primitive", self.myself(), "starting"))
+        timestamp_key = self.timestamp_keys[self.myself()]
+
+        sfx = params["suffix"]
+        interpolant = params["interpolant"]
+        subsample = params["subsample"]
+        do_cal = params["do_cal"]
+        dq_threshold = params["dq_threshold"]
+
+        if do_cal == 'skip':
+            log.warning('Distortion correction has been turned off.')
+            return adinputs
+
+        origin = (-int(slitpos_to_pix(0.) + 0.5), 0)
+        output_shape = (abs(origin[0]) * 2 + 1, 2048)
+
+        fail = False
+        adoutputs = []
+        for ad in adinputs:
+            if not all(['distortion_corrected' in ext.wcs.available_frames
+                        for ext in ad]):
+                log.warning(f"{ad.filename}: cannot perform distortion "
+                            "correction as one or more extensions do not "
+                            "have a distortion map")
+                fail = True
+                adoutputs.append(ad)
+                continue
+
+            # for ext in ad:
+            #     frame_idx = ext.wcs.available_frames.index('distortion_corrected')
+            #     model = models.Shift(0) & models.Shift(-25)
+            #     model.inverse = ext.wcs.get_transform(
+            #         ext.wcs.available_frames[frame_idx],
+            #         ext.wcs.input_frame)
+            #     # To avoid continually checking whether we're correcting to
+            #     # "distortion_corrected" or "rectified", rename the frame to
+            #     # which we're correcting as "correction_endpoint"
+            #     endpoint_frame = ext.wcs.pipeline[frame_idx].frame
+            #     endpoint_frame.name = "correction_endpoint"
+            #     ext.wcs = gWCS([(ext.wcs.input_frame, model),
+            #                     (endpoint_frame, ext.wcs.pipeline[frame_idx].transform)]
+            #                    + ext.wcs.pipeline[frame_idx+1:])
+
+            # Cut the output to the size we want
+            for i, ext in enumerate(ad):
+                temp_out = transform.resample_from_wcs(
+                    ext, 'distortion_corrected', interpolant=interpolant,
+                    subsample=subsample, parallel=False, threshold=dq_threshold,
+                    output_shape=output_shape, origin=origin)
+                if i == 0:
+                    ad_out = astrodata.create(temp_out.phu)
+                ad_out.append(temp_out[0].nddata)
+
+            # Timestamp and update the filename
+            gt.mark_history(ad_out, primname=self.myself(),
+                            keyword=timestamp_key)
+            ad_out.update_filename(suffix=sfx, strip=True)
+            adoutputs.append(ad_out)
+
+        if fail:
+            raise ValueError("One or more input(s) missing distortion "
+                             "calibration; run attachWavelengthSolution first")
+
+        return adoutputs
+
+    def extractSpectra(self, adinputs=None, **params):
+        """
+        Create a one-dimensional spectrum by extracting the signal along each
+        order.
+
+        Parameters
+        ----------
+       suffix : str
+            Suffix to be added to output files.
+        method : str [aperture|optimal|default]
+            Extraction method to use
+        sigma : float
+            Standard deviation threshold for cosmic ray rejection
+        debug_order : int/None
+            Echelle order for producing a debugging plot
+        debug_pixel : int/None
+            Pixel in "debug_order" for producing a debugging plot
+        debug_min_frac : float
+            Minimum fraction of good pixels needed in each columns in order
+            to extract the flux
+        """
+        log = self.log
+        log.debug(gt.log_message("primitive", self.myself(), "starting"))
+        timestamp_key = self.timestamp_keys[self.myself()]
+        sfx = params["suffix"]
+        method = params["method"]
+        sigmasq = params["sigma"] ** 2
+        beams = params["beams"]
+        debug_order = params["debug_order"]
+        debug_pixel = params["debug_pixel"]
+        min_frac = params["debug_min_frac"]
+
+        adoutputs = []
+        for ad in adinputs:
+            adout = astrodata.create(ad.phu)
+            this_method = method if method != "default" else (
+                "optimal" if 'STANDARD' in ad.tags else "aperture")
+
+            kw_to_delete = [ad._keyword_for(desc)
+                            for desc in ("detector_section", "array_section")]
+            kw_datasec = ad._keyword_for("data_section")
+
+            for ext in ad:
+                data = np.zeros((ext.shape[1],), dtype=ext.data.dtype)
+                mask = np.full((ext.shape[1],), DQ.no_data, dtype=ext.mask.dtype)
+                var = np.zeros_like(data)
+                y, x = np.mgrid[:ext.shape[0], :ext.shape[1]]
+
+                m_init = models.Polynomial1D(degree=1,
+                                             bounds={"c0": (0, np.inf),
+                                                     "c1": (0, np.inf)})
+                m_init.linear = False  # quickest way to suppress warnings
+                fit_it = fitting.FittingWithOutlierRemoval(fitting.DogBoxLSQFitter(),
+                                                           sigma_clip)
+                good = np.logical_and(ext.mask == 0, ext.variance > 0)
+                m_var, _ = fit_it(m_init, abs(ext.data[good]), ext.variance[good])
+                log.debug(f"{ext.hdr['SPECORDR']} estimated var: "
+                          f"{m_var.c0.value:.2f} {m_var.c1.value:.2f}")
+
+                # Construct an image of the slit position, which is used
+                # to determine the extraction weight of each pixel
+                # y coordinate is the same in 'slitpos' and 'distcorr_slitpos'
+                t = ext.wcs.get_transform("pixels", "distcorr_slitpos")
+                y_slitpos = t(x, y)[1]
+                ext.SLITPOS = y_slitpos
+
+                # Compute the model needed to horizontally shift each row
+                # so as to make the sky lines vertical. We don't care about
+                # the subsequent WCS since we're not going to use that, only
+                # the resampled pixel values.
+                xx = t.inverse(x, y_slitpos)[0]
+                t = models.Identity(2)
+                t.inverse = (models.Mapping((0, 1, 1)) |
+                             models.Tabular2D(lookup_table=xx.T, bounds_error=False,
+                                              fill_value=0) & models.Identity(1))
+                xshifted = astrodata.wcs.pixel_frame(naxes=2, name="xshifted")
+                ext.wcs.insert_frame(ext.wcs.input_frame, t, xshifted)
+                ext_xshifted = transform.resample_from_wcs(
+                    ext, "xshifted",
+                    attributes=["data", "mask", "variance", "SLITPOS"])[0]
+
+                # Development confidence check
+                pixels_for_extraction = ext_xshifted.SLITPOS[ext_xshifted.mask == 0]
+                assert pixels_for_extraction.min() >= -0.5
+                assert pixels_for_extraction.max() <= 0.5
+                del pixels_for_extraction
+
+                goodpix = np.logical_and.reduce([ext_xshifted.variance > 0,
+                                                 ext_xshifted.mask == 0,
+                                                 abs(ext_xshifted.SLITPOS) < 0.5])
+                slitpos_samples = slitpos_to_pix.inverse(np.arange(ext.SLITPROF.shape[0]))
+
+                # For aperture extraction, we want to know where to extract.
+                # The data are effectively noiseless, so we don't use
+                # peak_finding.get_extrema() here.
+                extraction_regions = []
+                if this_method == "aperture":
+                    slitprof = np.median(ext.SLITPROF, axis=1)
+                    spl = make_interp_spline(slitpos_samples, slitprof, k=3)
+                    ppoly = PPoly.from_spline(spl.tck)
+                    roots = np.r_[-0.5, ppoly.roots(extrapolate=False), 0.5]
+                    extrema = ppoly.derivative().roots(extrapolate=False)
+                    extrema_values = ppoly(extrema)
+                    i = bisect_left(roots, extrema[extrema_values.argmax()])
+                    # This is slitpos_min, slitpos_max, flux scaling factor
+                    if "A" in beams:
+                        extraction_regions.append((roots[i-1], roots[i], 1.0))
+                        log.debug("Extracting positive beam "
+                                  f"(order {ext.hdr['SPECORDR']} between "
+                                  f"{extraction_regions[0][0]:.3f} and "
+                                  f"{extraction_regions[0][1]:.3f}")
+                    # Are there A and B beams?
+                    ab = extrema_values.min() < -0.5 * extrema_values.max()
+                    if ab and "B" in beams:
+                        i = bisect_left(roots, extrema[extrema_values.argmin()])
+                        extraction_regions.append((roots[i-1], roots[i], -1.0))
+                        log.debug("Extracting negative beam between "
+                                  f"{extraction_regions[-1][0]:.3f} and "
+                                  f"{extraction_regions[-1][1]:.3f}")
+                    pixels = np.arange(ext.shape[0])
+                elif method == "optimal":
+                    # We want to normalize the profile along each column. Since
+                    # there's probably both a +ve and -ve beam, we can't simply
+                    # use the sum of the profile.
+                    spl = make_interp_spline(slitpos_samples, ext.SLITPROF, k=3, axis=0)
+                    t, c, k = spl.tck
+
+                for i, (slitpos, coldata, colvar, colgood) in enumerate(zip(ext_xshifted.SLITPOS.T,
+                                                                            ext_xshifted.data.T,
+                                                                            ext_xshifted.variance.T,
+                                                                            goodpix.T)):
+                    debug = ext.hdr['SPECORDR'] == debug_order and i == debug_pixel
+                    if debug:
+                        fig, ax = plt.subplots()
+                        ax.plot(slitpos, coldata, 'k-')
+                        ax.plot(slitpos, np.sqrt(colvar), 'r-')
+                        ax.plot(slitpos[~colgood], coldata[~colgood], 'ko')
+                    if colgood.sum() and ext.hdr['SPECORDR'] > 70:
+                        if this_method == "optimal":
+                            ppoly = PPoly.from_spline((t, c[:, i], k))
+                            prof = ppoly(slitpos)
+                            if prof.max() > 0:
+                                # Renormalize the profile sum to unity.
+                                # Summing the pixels directly accounts for the
+                                # different pixel scale between the resampled
+                                # SLITPROF and the actual data.
+                                pixels_in_slit = abs(slitpos) <= 0.5
+                                if beams != "AB":
+                                    pixels_in_slit &= (prof > 0) if "A" in beams else (prof < 0)
+                                    colgood &= (prof > 0) if "A" in beams else (prof < 0)
+                                prof /= abs(prof[pixels_in_slit]).sum()
+                                flux = np.sum(abs(coldata[colgood]))
+                                while True:
+                                    if colgood.sum() >= min_frac * pixels_in_slit.sum():
+                                        colvar = m_var(abs(flux * prof))
+                                        with warnings.catch_warnings(category=RuntimeWarning,
+                                                                     action="ignore"):
+                                            ivar = np.where(colgood, 1. / colvar, 0)
+                                        flux = (prof * coldata * ivar).sum() / (prof * prof * ivar).sum()
+                                        new_masked = np.logical_and(
+                                            (coldata - flux * prof) ** 2 > sigmasq * colvar,
+                                            colgood)
+                                        if new_masked.sum() == 0:
+                                            data[i] = flux
+                                            mask[i] = DQ.good
+                                            var[i] = abs(prof[colgood]).sum() / (prof * prof * ivar).sum()
+                                            if debug:
+                                                ax.plot(slitpos[colgood], prof[colgood] * flux, 'b-')
+                                                ax.plot(slitpos[new_masked], coldata[new_masked], 'bo')
+                                                print("FLUX and RAW", flux, np.sum(abs(coldata[colgood])))
+                                            break
+                                        colgood[new_masked] = False
+                                    else:  # rejected all pixels, can't assign data
+                                        break
+                        elif this_method == "aperture":
+                            mask[i] = DQ.good
+                            for s1, s2, sign in extraction_regions:
+                                x1, x2 = np.interp([s1, s2], slitpos, pixels,
+                                                   left=np.nan, right=np.nan)
+                                if np.isnan(x1) or np.isnan(x2):
+                                    mask[i] = DQ.no_data
+                                    continue
+
+                                _slice = slice(int(np.ceil(x1-0.5))+1, int(np.ceil(x2-0.5)))
+                                data[i] += sign * coldata[_slice].sum()
+                                mask[i] |= np.logical_or.reduce(ext_xshifted.mask[_slice, i])
+                                var[i] += colvar[_slice].sum()
+                        else:
+                            data[i] = np.abs(coldata[colgood]).sum()
+                            mask[i] = np.logical_or.reduce(ext_xshifted.mask[colgood, i])
+                            var[i] = colvar[colgood].sum()
+
+                    if debug:
+                        ax.set_xlim(-0.5, 0.5)
+                        plt.show()
+
+                if np.all(mask & DQ.no_data):
+                    log.warning(f"No good pixels found for extraction in order {ext.hdr['SPECORDR']}")
+                    continue
+
+                wave_model = am.get_named_submodel(ext.wcs.forward_transform, "WAVE")
+                for f in ext.wcs.output_frame.frames:
+                    if isinstance(f, cf.SpectralFrame):
+                        output_frame = f
+                        break
+                else:
+                    raise ValueError("Cannot find spectral frame in WCS")
+
+                wcs1d = gWCS([(adwcs.pixel_frame(naxes=1), wave_model),
+                              (output_frame, None)])
+                adout.append(ext.nddata.__class__(data=data, mask=mask, variance=var, wcs=wcs1d,
+                                                  meta={'header': ext.hdr.copy()}))
+
+                # Delete unnecessary keywords
+                for kw in kw_to_delete:
+                    if kw in adout[-1].hdr:
+                        del adout[-1].hdr[kw]
+                adout[-1].hdr[kw_datasec] = f"[1:{data.size}]"
+
+                if any(np.isnan(data)):
+                    log.warning(f"NaNs in {ad.filename} order {ext.hdr['SPECORDR']}")
+
+            if len(adout) == 0:
+                raise ValueError(f"Unable to extract any orders in {ad.filename}")
+
+            adout.hdr['APERTURE'] = 1
+            # Timestamp and update the filename
+            gt.mark_history(adout, primname=self.myself(),
+                            keyword=timestamp_key)
+            adout.update_filename(suffix=sfx, strip=True)
+            adoutputs.append(adout)
+
+        return adoutputs
+
+    def flexureCorrect(self, adinputs=None, **params):
+        """
+        Corrects for flexure in the science frames.
+
+        This works by cross-correlated each echelle order (collapsed along
+        the slit) in the science frame with the corresponding order in an
+        arc/sky frame. Before performing the cross-correlation, the regions
+        of the slit containing objects are masked out.
+
+        Parameters
+        ----------
+        suffix : str
+            Suffix to be added to output files.
+        arc : str or AstroData or None
+            arc/sky frame to use for flexure correction. If None, the
+            calibration service will be used
+        do_cal : str [procmode|force|skip]
+            perform the flexure correction?
+        """
+        log = self.log
+        log.debug(gt.log_message("primitive", self.myself(), "starting"))
+        timestamp_key = self.timestamp_keys[self.myself()]
+
+        sfx = params["suffix"]
+        arc = params["arc"]
+        do_cal = params["do_cal"]
+        subsample = 50
+
+        if do_cal == 'skip':
+            log.warning('Distortion correction has been turned off.')
+            return adinputs
+
+        if arc is None:
+            arc_list = self.caldb.get_processed_arc(adinputs)
+            if len(set(arc_list.files)) == 1:
+                log.stdinfo(f"Using the arc {arc_list.files[0]} (obtained from"
+                            f" {arc_list.origins[0]}) for flexure correction")
+                arc = arc_list.files[0]
+            else:
+                raise ValueError("Cannot find a single arc/sky frame for flexure correction")
+        else:
+            log.stdinfo(f"Using the arc {arc} for flexure correction")
+
+        hist_bins = np.arange(-0.5, 0.51, 0.02)
+        xpixels = np.arange(2048)
+        if isinstance(arc, str):
+            arc = astrodata.open(arc)
+        detsecs = arc.detector_section()
+
+        ad_shifts = {}
+
+        # Make a dict of arc line locations for each order?
+        arc_lines = {}
+        for spec_order, peak in zip(arc.WAVECAL['xdorder'].data,
+                                    arc.WAVECAL['peaks'].data):
+            try:
+                arc_lines[spec_order].append(peak-1)  # 1-indexed in WAVECAL
+            except KeyError:
+                arc_lines[spec_order] = [peak-1]
+
+        for ad in adinputs:
+            profile = np.zeros(hist_bins.size - 1)
+            # We first want to know which parts of the echellogram are free
+            # from objects, so construct a crude slit profile histogram
+            for ext_arc, ext_section in zip(arc, detsecs):
+                y, x = np.mgrid[:ext_arc.shape[0], :ext_arc.shape[1]]
+                t = ext_arc.wcs.get_transform("pixels", "distcorr_slitpos")
+                y_slitpos = t(x, y)[1]
+                # Find the mean pixel value in each bin. Ignore orders that
+                # fall off the top or bottom of the detector
+                histsum = np.histogram(y_slitpos, bins=hist_bins,
+                                       weights=ad[0].data[ext_section.asslice()])[0]
+                histnum = np.histogram(y_slitpos, bins=hist_bins)[0]
+                if all(histnum > 0):
+                    profile += histsum / histnum
+
+            peak, loc = profile.max(), profile.argmax()
+            top = bottom = loc
+            frac = 0.05
+            bkgd = np.percentile(profile, 10)
+            while top < profile.size - 1 and profile[top] > frac * (profile[loc] - bkgd) + bkgd:
+                top +=1
+            while bottom > 0 and profile[bottom] > frac * (profile[loc] - bkgd) + bkgd:
+                bottom -= 1
+            if bottom > profile.size - top:
+                limits = (0, bottom-2)
+            else:
+                limits = (top+2, profile.size-1)
+            slitpos_limits = slitpos_to_pix.inverse(limits)
+            if slitpos_limits[1] - slitpos_limits[0] < 0.1:
+                log.warning(f"{ad.filename}: Unable to find a region of the "
+                            "slit free from objects")
+                continue
+            log.stdinfo(f"Extracting sky between slit positions {slitpos_limits}")
+
+            # Now do the cross-correlation to find the flexure shift
+            shifts = []
+            corr_funcs = []
+            for ext_arc, ext_section in zip(arc, detsecs):
+                ndd = ad[0].nddata[ext_section.asslice()]
+                y, x = np.mgrid[:ext_arc.shape[0], :ext_arc.shape[1]]
+                t = ext_arc.wcs.get_transform("pixels", "distcorr_slitpos")
+                y_slitpos = t(x, y)[1]
+                mask = np.logical_or.reduce([ndd.mask, ext_arc.mask,
+                                             y_slitpos < slitpos_limits[0],
+                                             y_slitpos > slitpos_limits[1]])
+                not_blank = mask.sum(axis=1) < 1024
+                rows = np.flatnonzero(not_blank)
+                if not rows.size:
+                    continue
+                collapsed_image = np.ma.median(np.ma.masked_where(mask, ndd.data), axis=0)
+                collapsed_arc = np.ma.median(np.ma.masked_where(mask, ext_arc.data), axis=0)
+                collapsed_mask = collapsed_image.mask  # same for both
+                unmasked_indices = np.flatnonzero(~collapsed_mask)
+                spl_image = make_interp_spline(xpixels[~collapsed_mask],
+                                               collapsed_image[~collapsed_mask], k=3)
+                spl_arc = make_interp_spline(xpixels[~collapsed_mask],
+                                             collapsed_arc[~collapsed_mask], k=3)
+                xeval = np.arange(unmasked_indices[0], unmasked_indices[-1] + 0.01, 1. / subsample)
+                corr_funcs.append([spl_arc, spl_image, xeval])
+
+                # result = minimize(corrfunc, 0, bounds=[(-4, 4)])
+                # log.stdinfo(f"{ad.filename} order {ext_arc.hdr['SPECORDR']}: shift={result.x[0]:.3f}")
+                # if abs(result.x[0]) < 3:
+                #     shifts.append(result.x[0])
+
+            corrfunc = lambda dx: -sum([np.sum(spl_arc(xeval) * spl_image(xeval+dx))
+                                        for spl_arc, spl_image, xeval in corr_funcs])
+            result = minimize(corrfunc, 0, bounds=[(-4, 4)])
+            log.stdinfo(f"{ad.filename}: shift={result.x[0]:.3f}")
+            ad_shifts[ad.filename] = result.x[0]
+
+            # if shifts:
+            #     # Use the median
+            #     shift = sigma_clipped_stats(shifts, sigma=2, maxiters=5)[1]
+            #     ad_shifts[ad.filename] = shift
+
+        avg_shift = np.median(list(ad_shifts.values()))
+
+        for ad in adinputs:
+            ad.phu['FLEXSHFT'] = (avg_shift, "Measured flexure shift (pixels)")
+            log.stdinfo(f"Recording shift of {avg_shift:.3f} pixels for {ad.filename}")
+
+            # Timestamp and update the filename
+            gt.mark_history(ad, primname=self.myself(), keyword=timestamp_key)
+            ad.update_filename(suffix=sfx, strip=True)
+
+        return adinputs
+
+    def makeAB(self, adinputs=None, **params):
+        """
+        This performed the same work as the makeAB primitive, but doesn't do
+        the flexure correction, which now lives in its own primitive. If all
+        works as desired, this will become the makeAB primitive and the old
+        one will be removed.
+        """
+        log = self.log
+        log.debug(gt.log_message("primitive", self.myself(), "starting"))
+        #timestamp_key = self.timestamp_keys[self.myself()]
+        suffix = params["suffix"]
+        frac_FOV = 1.0
+
+        frametypes = [ad.phu.get("FRMTYPE") for ad in adinputs]
+        if frametypes.count(None) == 0:
+            log.stdinfo("Grouping by FRMTYPE keyword")
+            frametype_set = set(frametypes)
+            assert len(frametype_set) == 2
+            in_group_a = np.array([ft == frametypes[0] for ft in frametypes])
+            if frametype_set.intersection({"A", "ON"}) and frametypes[0] not in ("A", "ON"):
+                in_group_a = ~in_group_a
+        else:
+            log.stdinfo("Grouping by location on sky")
+            groups = gt.group_exposures(adinputs, fields_overlap=self._fields_overlap,
+                                        frac_FOV=frac_FOV)
+            assert len(groups) == 2
+            in_group_a = [ad in groups[0] for ad in adinputs]
+
+        adinputsA = [ad for ad, in_a in zip(adinputs, in_group_a) if in_a]
+        adinputsB = [ad for ad, in_a in zip(adinputs, in_group_a) if not in_a]
+        if len(adinputsA) * len(adinputsB) == 0:
+            raise ValueError("Cannot find two groups of exposures for subtraction")
+
+        grp_a_list = "\n    ".join([ad.filename for ad in adinputsA])
+        grp_b_list = "\n    ".join([ad.filename for ad in adinputsB])
+        log.stdinfo(f"Exposures in group A:\n    {grp_a_list}")
+        log.stdinfo(f"Exposures in group B:\n    {grp_b_list}")
+        stackedA = self.stackFrames(adinputsA).pop()
+        stackedB = self.stackFrames(adinputsB).pop()
 
         # FIXME should we better to create a new instance of AstroData?
         ad = stackedA.subtract(stackedB)
-        ad[0].data = remove_pattern(stackedA[0].data, mask=mask,
-                                    remove_level=remove_level,
-                                    remove_amp_wise_var=remove_amp_wise_var)
-        ad[0].variance = remove_pattern(stackedA[0].variance, remove_level=1,
-                                        remove_amp_wise_var=False)
-
-        # if interactive:
-        #     params = run_interactive(obsset,
-        #                              data_minus_raw, data_plus, bias_mask,
-        #                              remove_level, remove_amp_wise_var)
-        #     print("returned", params)
-        #     if not params["to_save"]:
-        #         print("canceled")
-        #         return
-
         # Timestamp and update filename
         #gt.mark_history(ad, primname=self.myself(), keyword=timestamp_key)
         ad.update_filename(suffix=suffix, strip=True)
 
         return [ad]
 
-    def makeIgrinsBPM(self, adinputs=None, **params):
-        log = self.log
-        log.debug(gt.log_message("primitive", self.myself(), "starting"))
-
-        sigma_clip1 = params['hotpix_sigma_clip1']
-        sigma_clip2 = params['hotpix_sigma_clip2']
-        deadpix_thresh = params['deadpix_thresh']
-        smooth_size = params['deadpix_smooth_size']
-
-        ad_flatoff = self.streams['flat-off'][0]
-        ad_flaton = self.streams['flat-on'][0]
-
-        for flatoff_ext, flaton_ext in zip(ad_flatoff, ad_flaton):
-            flat_off = flatoff_ext.data
-
-            bg_std, hotpix_mask = make_igrins_hotpixel_mask(
-                flat_off, sigma_clip1=sigma_clip1, sigma_clip2=sigma_clip2,
-                medfilter_size=None)
-
-            flat_on = flaton_ext.data
-            flat_std = flaton_ext.variance**.5
-
-            deadpix_mask = make_igrins_deadpixel_mask(flat_on, flat_std, deadpix_thresh, smooth_size)
-
-
-            flatoff_ext.reset((hotpix_mask | deadpix_mask).astype(np.int16), mask=None, variance=None)
-
-        ad_flatoff.update_filename(suffix="_badpixel", strip=True)
-        ad_flatoff.phu.set('OBJECT', 'BadPixel')
-
-        return [ad_flatoff]
-
-    def makeSpectralMaps(self, adinputs=None, **params):
-        """
-        Generate spectral order and slit position maps for the detector.
-
-        This method creates spatial maps that identify the spectral order and
-        slit position for each pixel on the detector. These maps are essential
-        for subsequent spectral extraction and analysis.
-
-        The method performs the following steps:
-        1. Creates an order map that identifies the spectral order for each pixel
-        2. Creates a slit position map that identifies the relative position
-           within each order
-        3. Processes the volume fitting coefficients to create a comprehensive
-           mapping between pixel coordinates and spectral properties
-
-       Returns
-        -------
-        list of AstroData
-            The input list with the first image updated to include:
-            - 'ORDERMAP': A 2D array mapping each pixel to its spectral order
-            - 'SLITPOSMAP': A 2D array mapping each pixel to its relative position
-              within the slit
-
-        Notes
-        -----
-        - The order map and slit position map are essential for proper spectral
-          extraction and wavelength calibration.
-        - The method uses the volume fitting coefficients to create a smooth
-          mapping across the detector.
-        - The resulting maps can be used to transform between pixel coordinates
-          and spectral coordinates.
-        """
+    def removeObjectsLeaveSky(self, adinputs=None, **params):
         log = self.log
         log.debug(gt.log_message("primitive", self.myself(), "starting"))
         #timestamp_key = self.timestamp_keys[self.myself()]
         suffix = params["suffix"]
+        min_set_size = params["min_set_size"]
+        frac_FOV = 1.0
 
-        for ad in adinputs:
-            for ext in ad:
-                ap = Apertures(ext.SLITEDGE)
-                ordermap = ext.ORDERMAP = ap.make_order_map()
-                slitposmap = ext.SLITPOSMAP = ap.make_slitpos_map()
-
-                # # FIXME Do not remember why we needed this.
-                # order_map2 = ap.make_order_map(mask_top_bottom=True)
-
-                # We now make slitoffset map. It could be refactored to become a separate function.
-                yy, xx = np.indices(ordermap.shape)
-
-                msk = np.isfinite(ordermap) & (ordermap > 0)
-                pixels, orders, slitpos = (xx[msk], ordermap[msk],
-                                           slitposmap[msk])
-
-                tbl = ext.VOLUMEFIT_COEFFS
-                in_df = tbl.to_pandas() # pd.DataFrame(**d)
-
-                names = ["pixel", "order", "slit"]
-
-                # # pixel, order, slit : saved as float, needt to be int. Not needed for dragons.
-                # for n in names:
-                #     in_df[n] = in_df[n].astype("i")
-
-                in_df = in_df.set_index(names)
-                poly, coeffs = NdPolyNamed.from_pandas(in_df)
-
-                cc0 = slitpos - 0.5
-                values = dict(zip(names, [pixels, orders, cc0]))
-                offsets = poly.multiply(values, coeffs) # * cc0
-
-                offset_map = np.empty(ordermap.shape, dtype=np.float64)
-                offset_map.fill(np.nan)
-                offset_map[msk] = offsets * cc0 # dd["offsets"]
-
-                ext.SLITOFFSETMAP = offset_map
-
-                # Derive wavelength solution
-                linefit = ext.LINEFIT
-                colnames = [n for n in linefit.colnames if n != "params"]
-                dfm = linefit[colnames].to_pandas().query("slit_center == 0.5")
-
-                p, fit_results = fit_wvlsol(dfm)
-
-                # from ..igrins_libs.resource_helper_igrins import ResourceHelper
-                # helper = ResourceHelper(obsset)
-                # orders = helper.get("orders")
-
-                wvl_sol = _convert2wvlsol(p, ap.orders)
-                ext.WVLSOL = Table([ap.orders, wvl_sol], names=["orders", "wavelengths"])
-                fit_results["orders"] = ap.orders
-                ext.WVLFIT_RESULTS = dict_to_table(fit_results)
-
-            # Timestamp and update filename
-            # gt.mark_history(ad, primname=self.myself(), keyword=timestamp_key)
-            ad.update_filename(suffix=suffix, strip=True)
-
-        return adinputs
-
-    def maskBetweenSlits(self, adinputs=None, **params):
-        """
-        This primitive applies a mask to pixels that lie beyond the slit edges
-        as determined by the `determineSlitEdges` primitive. It updates the
-        mask plane of each extension to mark unilluminated regions.
-
-        The method uses the 'SLITEDGE' table stored in each extension by
-        `determineSlitEdges` to create a mask that identifies unilluminated
-        regions outside the slit. This mask is then combined with any existing
-        mask using a bitwise OR operation.
-
-        Returns
-        -------
-        list of AstroData
-            The input list with the mask plane of the first image updated to
-            include the unilluminated regions beyond the slit edges.
-
-        See Also
-        --------
-        determineSlitEdges : Primitive that identifies the slit edges.
-        """
-        log = self.log
-        log.debug(gt.log_message("primitive", self.myself(), "starting"))
-        timestamp_key = self.timestamp_keys['maskBeyondSlit']
-        suffix = params["suffix"]
-
-        for ad in adinputs:
-            for ext in ad:
-                tbl = ext.SLITEDGE
-
-                pp = table_to_poly(tbl)
-
-                mask = np.empty((2048, 2048), dtype=DQ.datatype)
-                mask.fill(DQ.unilluminated)
-                for o, sl, m in iter_order(pp):
-                    mask[sl][m] = 0
-
-                ext.mask |= mask
-
-            # Timestamp and update filename
-            gt.mark_history(ad, primname=self.myself(), keyword=timestamp_key)
-            ad.update_filename(suffix=suffix, strip=True)
-
-        return adinputs
-
-    def normalizeFlatOld(self, adinputs=None, **params):
-        """
-        This primitive normalizes flat field images by creating a response model
-        that accounts for the illumination pattern and pixel-to-pixel variations.
-
-        The method performs the following steps:
-        1. Saves a copy of the original flat field data in the 'FLAT_ORIGINAL' attribute
-        2. Uses the slit edge information from 'SLITEDGE' to model the slit profile
-        3. Computes a normalized flat field response that can be used to correct
-           science data for pixel-to-pixel variations
-
-        Returns
-        -------
-        list of AstroData
-            The input list with the first image updated to include the normalized
-            flat field data and the original flat field data stored in the
-            'FLAT_ORIGINAL' attribute.
-
-        Notes
-        -----
-        This primitive should be run after `determineSlitEdges` and `maskBetweenSlits`
-        to ensure proper slit edge detection and masking of unilluminated regions.
-        """
-        from .procedures.normalize_flat import (get_initial_spectrum_for_flaton,
-                                                get_normalize_spectrum_for_flaton)
-
-        log = self.log
-        log.debug(gt.log_message("primitive", self.myself(), "starting"))
-        timestamp_key = self.timestamp_keys['normalizeFlat']
-        suffix = params["suffix"]
-
-        for ad in adinputs:
-            for ext in ad:
-                tbl = ext.SLITEDGE
-
-                slitedge_polyfit = table_to_poly(tbl)
-
-                ext.FLAT_ORIGINAL = ext.data.copy()
-
-                # dq_mask = (ext.mask & DQ.unilluminated).astype(bool)
-                # d[dq_mask] = np.nan
-
-                d = ext.data
-                mask = ext.mask > 0
-
-                s = get_initial_spectrum_for_flaton(d, mask, slitedge_polyfit)
-                s_list, i1i2_list, s2_list = get_normalize_spectrum_for_flaton(s)
-
-                flat_im = np.ones(d.shape, dtype=d.dtype)
-
-                for (o, sl, m), s2 in zip(iter_order(slitedge_polyfit), s2_list):
-                    if s2 is None:  # some order may have little valid pixels and
-                                    # spectrum is None. We just skip these.
-                        continue
-
-                    # subim = np.ma.array(d[sl], mask=~m).filled(np.nan)
-                    # d_div = subim / s2
-                    subim = d[sl]
-                    flat_im[sl][m] = (subim / s2)[m]
-
-                with np.errstate(invalid="ignore"):
-                    flat_im[flat_im < 0.5] = np.nan
-
-                ext.data = flat_im
-
-                order_flat_dict = dict(#orders=orders,
-                                       fitted_responses=s2_list,
-                                       i1i2_list=i1i2_list,
-                                       mean_order_specs=s)
-
-                tbl = dict_to_table(order_flat_dict)
-                ext.FLATNORM = tbl
-
-            # Timestamp and update filename
-            gt.mark_history(ad, primname=self.myself(), keyword=timestamp_key)
-            ad.update_filename(suffix=suffix, strip=True)
-
-        return adinputs
-
-    def readoutPatternCorrectSky(self, adinputs=None, **params):
-
-        log = self.log
-        log.debug(gt.log_message("primitive", self.myself(), "starting"))
-        #timestamp_key = self.timestamp_keys[self.myself()]
-        suffix = params["suffix"]
-
-        # We assume that ad instance has only a single extension.
-        data_list = [ad[0].data for ad in adinputs]
-        band = adinputs[0][0].band()
-        assert band in "HK"
-
-        data_list_fixed = remove_readout_pattern_flat_off(data_list, band=band,
-                                                          rp_remove_mode=0)
-
-        for ad, d in zip(adinputs, data_list_fixed):
-            ad[0].data = d
-
-            # Timestamp and update filename
-            #gt.mark_history(ad, primname=self.myself(), keyword=timestamp_key)
-            ad.update_filename(suffix=suffix, strip=True)
-
-        return adinputs
-
-    def readoutPatternCorrectFlatOff(self, adinputs=None, **params):
-        log = self.log
-        log.debug(gt.log_message("primitive", self.myself(), "starting"))
-        #timestamp_key = self.timestamp_keys[self.myself()]
-        suffix = params["suffix"]
-
-        lamp_off_list = self.selectFromInputs(adinputs=None, tags='LAMPOFF')
-
-        # We assume that ad instance has only a single extension.
-        data_list = [ad[0].data for ad in lamp_off_list]
-        band = lamp_off_list[0][0].band()
-        assert band in "HK"
-
-        flat_off_1st_pattern_removal_mode = params["flat_off_1st_pattern_removal_mode"]
-        flat_off_2nd_pattern_removal_mode = params["flat_off_2nd_pattern_removal_mode"]
-        if flat_off_2nd_pattern_removal_mode == "auto":
-           rp_remove_mode = None
+        frametypes = [ad.phu.get("FRMTYPE") for ad in adinputs]
+        if frametypes.count(None) == 0:
+            log.stdinfo("Grouping by FRMTYPE keyword")
+            frametype_set = set(frametypes)
+            assert len(frametype_set) == 2
+            in_group_a = np.array([ft == frametypes[0] for ft in frametypes])
+            if frametype_set.intersection({"A", "ON"}) and frametypes[0] not in ("A", "ON"):
+                in_group_a = ~in_group_a
         else:
-           rp_remove_mode = int(flat_off_2nd_pattern_removal_mode)
+            log.stdinfo("Grouping by location on sky")
+            groups = gt.group_exposures(adinputs, fields_overlap=self._fields_overlap,
+                                        frac_FOV=frac_FOV)
+            assert len(groups) == 2
+            in_group_a = [ad in groups[0] for ad in adinputs]
 
-        data_list_fixed = remove_readout_pattern_flat_off(data_list, band=band,
-                                                          flat_off_pattern_removal=flat_off_1st_pattern_removal_mode,
-                                                          rp_remove_mode=rp_remove_mode)
-
-        for ad, d in zip(lamp_off_list, data_list_fixed):
-            ad[0].data = d
-
-            # Timestamp and update filename
-            #gt.mark_history(ad, primname=self.myself(), keyword=timestamp_key)
-            ad.update_filename(suffix=suffix, strip=True)
-
-        return adinputs
-
-    def readoutPatternCorrectFlatOn(self, adinputs=None, **params):
-        log = self.log
-        log.debug(gt.log_message("primitive", self.myself(), "starting"))
-        #timestamp_key = self.timestamp_keys[self.myself()]
-        suffix = params["suffix"]
-
-        # do nothing for IGRINS-2. The reference pixel values in IGRINS-2
-        # detectors can make things worse. FIXME The data taken after
-        # 202410 can be okay. Need to check.
-        for ad in adinputs:
-            # This is for IGRINS-1
-            #lamp_on_list = self.selectFromInputs(adinputs, tags='LAMPON')
-            #for ad in lamp_on_list:
-            #    ad.data = remove_readout_pattern_from_guard(ad.data)
-
-            # Timestamp and update filename
-            #gt.mark_history(ad, primname=self.myself(), keyword=timestamp_key)
-            ad.update_filename(suffix=suffix, strip=True)
-
-        return adinputs
-
-    def referencePixelsCorrect(self, adinputs=None, **params):
-        log = self.log
-        log.debug(gt.log_message("primitive", self.myself(), "starting"))
-        #timestamp_key = self.timestamp_keys[self.myself()]
-        suffix = params["suffix"]
-        apply_correction = params["apply_correction"]
-
-        for ad in adinputs:
-            if apply_correction:
+        adoutputs = []
+        adinputsA, adinputsB = [], []
+        for ad, in_a in zip(adinputs, in_group_a):
+            if in_a:
+                adinputsA.append(ad)
+            else:
+                adinputsB.append(ad)
+            if len(adinputsA) == len(adinputsB) and len(adinputsA) == min_set_size:
+                grp_a_list = "\n    ".join([ad.filename for ad in adinputsB])
+                grp_b_list = "\n    ".join([ad.filename for ad in adinputsB])
+                log.stdinfo(f"Exposures in group A:\n    {grp_a_list}")
+                log.stdinfo(f"Exposures in group B:\n    {grp_b_list}")
+                stackedA = self.stackFrames(adinputsA).pop()
+                stackedB = self.stackFrames(adinputsB).pop()
+                stackedA_copy = copy.deepcopy(stackedA)
+                ad = stackedA.subtract(stackedB)
                 for ext in ad:
-                    # FIXME we may want different default behavior btw IG1 and IG2
-                        ext.data = fix_pattern_using_reference_pixel(ext.data)
-
-            # Timestamp and update filename
-            #gt.mark_history(ad, primname=self.myself(), keyword=timestamp_key)
-            ad.update_filename(suffix=suffix, strip=True)
-
-        return adinputs
-
-    def saveDebugImage(self, adinputs=None, **params):
-        suffix = params["suffix"]
-        if params["save_debug"]:
-            for ad in self.streams["debug"]:
-                for imname, data in ad[0].WVLCOR.iterrows():
-                    setattr(ad[0], imname.upper(), data)
-                del ad[0].WVLCOR
+                    ext.data = -abs(ext.data)
+                ad.add(stackedA_copy)
+                ad.add(stackedB)
                 ad.update_filename(suffix=suffix, strip=True)
-                ad.write(ad.filename, overwrite=True)
+                adoutputs.append(ad)
+                adinputsA, adinputsB = [], []
 
-        return adinputs
-
-    def saveTwodspec(self, adinputs=None, **params):
-        """
-        Save a rectified 2D spectral image with wavelength calibration.
-
-        This method processes and saves a 2D spectral image that has been
-        rectified and wavelength calibrated. The output is suitable for
-        visualization and further spectral analysis.
-
-        The method performs the following steps:
-        1. Retrieves wavelength calibration and order mapping from input data
-        2. Applies any necessary shifts to the data and variance maps
-        3. Creates a rectified 2D spectral image with uniform wavelength scale
-        4. Handles the wavelength order (increasing/decreasing) as specified
-
-        Returns
-        -------
-        list of AstroData
-            The input list, typically unmodified, as this method is primarily
-            used for its side effect of saving data.
-
-        Notes
-        -----
-        - The method uses the WAT (Wavelength Transformation) header information
-          to properly handle the wavelength calibration.
-        - The output is a rectified 2D spectrum where one axis is wavelength
-          and the other is spatial position along the slit.
-        - The flux can be optionally conserved during the rectification process.
-        - The method relies on the presence of ORDERMAP and SLITEDGE information
-          in the input data for proper rectification.
-        """
-        log = self.log
-        log.debug(gt.log_message("primitive", self.myself(), "starting"))
-        #timestamp_key = self.timestamp_keys[self.myself()]
-        suffix = params["suffix"]
-        height_2dspec = params["height_2dspec"]
-        conserve_flux = True
-        # height_2dspec = 100 # obsset.get_recipe_parameter("height_2dspec")
-        wavelength_increasing_order = params["wavelength_increasing_order"]
-
-        ad = self.streams["debug"][0]
-
-        ad_sky = self._get_ad_sky(ad)
-
-        shifted = ShiftedImages.from_table(ad[0].WVLCOR)
-        data_shft = shifted.image
-        variance_map_shft = shifted.variance
-
-        wat_table = ad_sky[0].WAT_HEADER
-
-        # make sure you apply convert_data to the output. If get_wat_header is
-        # called with wavelength_increasing_order=True, convert_data will rearrange
-        # the data to the correct order.
-        wvl_header, convert_data = get_wat_header(wat_table,
-                                                  wavelength_increasing_order)
-
-        ordermap = ad_sky[0].ORDERMAP
-        # FIXME we should use proper badpixel mask.
-        ordermap_bpixed = np.ma.array(ordermap, mask=ad_sky[0].mask).filled(0)
-
-        ap = Apertures(ad_sky[0].SLITEDGE)
-
-        order_map = ad_sky[0].ORDERMAP
-
-        _ = get_rectified_2dspec(data_shft, ordermap_bpixed, ap,  # bottom_up_solutions,
-                                 conserve_flux=conserve_flux, height=height_2dspec)
-
-        d0_shft_list, msk_shft_list, height = _
-        with np.errstate(invalid="ignore"):
-            d = np.array(d0_shft_list) / np.array(msk_shft_list)
-        d = convert_data(d.astype("float32"))
-
-        hdu_spec2d = fits.ImageHDU(header=wvl_header, data=d)
-
-        ad_out = astrodata.create(ad.phu)
-        ad_out.append(hdu_spec2d)
-
-        _ = get_rectified_2dspec(variance_map_shft, order_map, ap,  # bottom_up_solutions,
-                                 conserve_flux=conserve_flux, height=height)
-
-        d0_shft_list, msk_shft_list, _ = _
-
-        with np.errstate(invalid="ignore"):
-            d = np.array(d0_shft_list) / np.array(msk_shft_list)
-
-        ad_out[0].variance = d
-
-        ad_out[0].WAVELENGTHS = np.array(ad_sky[0].WVLSOL["wavelengths"], dtype=np.float32)
-
-        ad_out.update_filename(suffix=suffix, strip=True)
-        ad_out.write(overwrite=True)
-
-        return adinputs
-
-    def selectFrame(self, adinputs=None, **params):
-        """Filter the adinputs by its FRMTYPE value in the header.
-        """
-        frmtype = params["frmtype"]
-        adoutputs = [ad for ad in adinputs
-                     if frmtype in ad.hdr['FRMTYPE']]
         return adoutputs
 
-    def setReferenceFrame(self, adinputs=None, **params):
-        ad_first = self.streams["first_frame"][0]
-        exptime = ad_first[0].exposure_time()
-        #Grab sky frame data.  If exposures are short, stack them, otherwise just use first frame
-        if exptime >= 100.0:
-            print('Sky frames exp time > 30 s.  Using the first frame.')
-            data = ad_first[0].data
-        else:
-            print('Sky frames exp time <= 30 s.  Use combined sky.')
-            # This primitive will be called after stacking, so the adinputs
-            # should contain stacked data.
-            data = adinputs[0][0].data
-
-        ref_data = isolate_sky_lines(data/exptime)
-        adinputs[0][0].FLEXCORR = ref_data
-
-        return adinputs
-
-    def setSuffix(self, adinputs=None, **params):
-        suffix = params["suffix"]
-
-        # Doing this also makes the output files saved.
-        adinputs = self._markAsCalibration(adinputs, suffix=suffix,
-                                           primname=self.myself(),
-                                           keyword="NOISETABLE")
-
-        return adinputs
-
-    # For the unclear reason (we need to check with K.Kaplan),
-    # setReferenceFrame primitive uses first frame data if individual exposure
-    # time is larger than 100. For now, we make a separate stream for the first
-    # frame. After this primitive, the main stream will be stacked.
-    def streamFirstFrame(self, adinputs=None, **params):
-        self.streams["first_frame"] = [adinputs[0]]
-
-        return adinputs
-
-    def streamPatternCorrected(self, adinputs=None, **params):
+    def maskVignettedRegions(self, adinputs=None, **params):
         """
-        make images with Readout pattern corrected. And add them to streams.
+        This primitive attempts to find and mask the regions of each echelle
+        order that are vignetted and so create a rapid drop-off in the
+        response function. This dtop-off is hard to fit in the fitTelluric()
+        primitive and better results are obtained by masking these regions.
 
+        The primitive using a Savitzky-Golay filter to identify the decrease
+        in the first derivative caused by each "knee" or "shoulder", and then
+        a linear fit to these locations as a function of echelle order is
+        performed to avoid issues from misidentifications. The points beyond
+        these locations are then masked as DQ.overlap (which isn't strictly
+        correct, but it's not entirely wrong either and it makes it easier to
+        unmask the pixels later if desired).
+
+        Parameters
+        ----------
+        suffix : str
+            Suffix to be added to output files
+        debug_halfwidth : int
+            halfwidth of Savitzky-Golay filter
+        debug_order : int
+            order of Savitzky-Golay polynomial
         """
         log = self.log
         log.debug(gt.log_message("primitive", self.myself(), "starting"))
+        #timestamp_key = self.timestamp_keys[self.myself()]
+        timestamp_key = "MASKVIGN"
         suffix = params["suffix"]
+        halfwidth = params["debug_halfwidth"]
+        polyorder = params["debug_order"]
 
-        rpc_mode = params.get("rpc_mode")
-        # FIXME: only 'full' mode is supported for now, which will create
-        # images using the methods of ['guard', 'level2', 'level3']
+        for ad in adinputs:
+            if ad.wavelength_band() == "H":
+                log.stdinfo(f"{ad.filename}: H-band data are not vignetted, skipping")
+                continue
 
-        dlist = [ad[0].data for ad in adinputs]
-        hdu_list = make_guard_n_bg_subtracted_images(dlist,
-                                                     rpc_mode=rpc_mode,
-                                                     bias_mask=None,
-                                                     log=log)
-        for (name, dlist) in hdu_list:
-            # name: the name of the correction method applied. One of ["GUARD",
-            # "LEVEL2", "LEVEL3"]
-            # dlist : list of numpy images
-            adoutputs = []
-            for ad0, d in zip(adinputs, dlist):
-                # we create new astrodata object based on the input's header.
-                hdu = fits.ImageHDU(data=d, header=ad0[0].hdr,
-                                    name='SCI')
-                ad = astrodata.create(ad0.phu, [hdu])
-                gt.mark_history(ad, primname=self.myself(),
-                                keyword="RPC")
+            limits = []
+            for ext in ad:
+                masked_data = np.ma.masked_array(ext.data, mask=ext.mask, copy=False)
+                spek = np.ma.median(masked_data, axis=0)
+                # Get second derivative; we want to find minima in this
+                ddspek = savgol_filter(spek, window_length=2 * halfwidth + 1,
+                                       polyorder=polyorder, deriv=2)
+                ddspek = np.ma.masked_where(spek.mask, ddspek)
+                smoothed_ddspek = gaussian_filter(ddspek, halfwidth)
+                # Mask regions where the S-G filter went off the edge
+                masked_slices = np.ma.clump_masked(spek)
+                start = 0 if not masked_slices or masked_slices[0].start > 0 \
+                    else masked_slices[0].stop
+                ddspek.mask[start:start + halfwidth] = True
+                end = spek.size if (not masked_slices or
+                                    masked_slices[-1].stop < spek.size) else masked_slices[-1].start
+                ddspek.mask[end - halfwidth:end] = True
+                smoothed_ddspek = np.ma.masked_where(ddspek.mask, smoothed_ddspek)
 
-                adoutputs.append(ad)
+                # Take the locations of the knees/shoulders as the first
+                # minimum in the second derivative, provided it's not the
+                # first unmaksed pixel
+                masked_slices = np.ma.clump_masked(ddspek)
+                limit1 = np.ma.argmin(smoothed_ddspek[:1024])
+                if limit1 == masked_slices[0].stop:
+                    limit1 = np.nan
+                limit2 = 1024 + np.ma.argmin(smoothed_ddspek[1024:])
+                if limit2 == masked_slices[-1].start - 1:
+                    limit2 = np.nan
+                limits.append((limit1, limit2))
+                log.debug(f"{ad.filename} order {ext.hdr['SPECORDR']} limits = {limit1}, {limit2}")
 
-                # Timestamp and update filename
-                #gt.mark_history(ad, primname=self.myself(), keyword=timestamp_key)
-                ad.update_filename(suffix=suffix, strip=True)
+            # Now fit a linear function to each set of limits
+            limits = np.asarray(limits).T
+            orders = np.asarray(ad.hdr['SPECORDR'])
+            fit_it = fitting.FittingWithOutlierRemoval(
+                fitting.LinearLSQFitter(), sigma_clip, niter=2, sigma=2)
+            m_init = models.Polynomial1D(degree=1)
+            good = ~np.isnan(limits[0])
+            good[:2] = False
+            good[-2:] = False
+            m_final, _ = fit_it(m_init, orders[good], limits[0, good])
+            left_limits = np.maximum(m_final(orders).astype(int), 0)
+            good = ~np.isnan(limits[1])
+            good[:2] = False
+            good[-2:] = False
+            m_final, _ = fit_it(m_init, orders[good], limits[1, good])
+            right_limits = np.minimum(m_final(orders).astype(int), 2048)
+            for ext, left, right in zip(ad, left_limits, right_limits):
+                log.debug(f"Masking <{left} and >={right} in order {ext.hdr['SPECORDR']}")
+                ext.mask[:, :left] |= DQ.overlap
+                ext.mask[:, right:] |= DQ.overlap
 
-            self.streams[f"RPC_{name}"] = adoutputs
+            # Timestamp and update filename
+            gt.mark_history(ad, primname=self.myself(), keyword=timestamp_key)
+            ad.update_filename(suffix=suffix, strip=True)
 
         return adinputs
 
-    def standardizeInstrumentHeaders(self, adinputs=None, **params):
+    def measureSlitProfile(self, adinputs=None, **params):
+        """
+        Follows the method of Cushing, Vacca, & Rayner (2004, PASP, 116, 362)
+        to measure the slit profile. The primitive requires an image that has
+        been distortion-corrected so that the spatial axis is vertical and the
+        wavelength axis is horizontal, and the spatial profile is constructed
+        at each wavelength pixel. For each echelle order, a median is taken in
+        the dispersion direction and this median profile scaled to fit each
+        row using a least-squares fit. The scaled rows are then median-combined
+        to create equally-normalized spatial profiles. Finally, to allow for
+        modest variations in the profile with wavelength, a polynomial is fit
+        to each row. This synthetic profile is then attached as an array called
+        'SLITPROF' to each extension.
+
+        Parameters
+        ----------
+        suffix : str
+            Suffix to be added to output files.
+        order : int
+            Order of the polynomial to fit along each resampled row
+        lsigma : float
+            Lower sigma threshold for rejection of outliers in the fit
+        hsigma : float
+            Upper sigma threshold for rejection of outliers in the fit
+        niter : int
+            Number of iterations for rejection of outliers in the fit
+        threshold : float
+            Threshold for rejecting columns with low signal when fitting
+            along each row
+        debug_goodfrac : float
+            Minimum fraction of good pixels in a row for it to be included
+            in the profile (this rejects rows on the edge of the profile
+        use_variance : bool
+            Weight each pixel by th einverse variance when fitting the
+            profile to each column?
+        """
+        log = self.log
+        log.debug(gt.log_message("primitive", self.myself(), "starting"))
+        timestamp_key = self.timestamp_keys[self.myself()]
+        suffix = params["suffix"]
+        order = params["order"]
+        lsigma = params["lsigma"]
+        hsigma = params["hsigma"]
+        niter = params["niter"]
+        threshold = params["threshold"]
+        goodfrac = params["debug_goodfrac"]
+        use_var = params["use_variance"]
+
+        for ad in adinputs:
+            if self.timestamp_keys['distortionCorrect'] not in ad.phu:
+                raise ValueError(f"{ad.filename} has not been distortion-"
+                                 "corrected and so the slit profile cannot"
+                                 " be measured.")
+
+            for ext in ad:
+                npix = ext.shape[1]
+                masked_data = np.ma.masked_array(ext.data, ext.mask, copy=True)
+                weights = 1
+                if use_var:
+                    if ext.variance is None:
+                        log.warning(f"{ad.filename} order {ext.hdr['SPECORDR']}"
+                                    " has no variance array, so cannot use it "
+                                    "to weight the slit profile")
+                    else:
+                        weights = at.divide0(1., ext.variance)
+
+                for _ in range(1):  # allow iteration (4.2.2 of Cushing+ 2004)
+                    profile = np.ma.median(masked_data, axis=1)
+                    masked_profile = np.ma.masked_array(
+                        profile[:, np.newaxis].repeat(npix, axis=1), ext.mask)
+                    # Accounts for the mask since calls np.ma.sum()
+                    scale_factors = ((weights * masked_data * masked_profile).sum(axis=0) /
+                                     (weights * masked_profile ** 2).sum(axis=0))
+                    masked_data /= scale_factors
+
+                masked_data.mask |= (scale_factors < threshold * scale_factors.max())
+
+                fit1d = fit_1D(masked_data, function="chebyshev",
+                               domain=(0, npix-1), order=order,
+                               sigma_lower=lsigma, sigma_upper=hsigma,
+                               niter=niter)
+                synth_data = fit1d.evaluate()
+                synth_data[:, np.sum(ext.mask & DQ.no_data, axis=0) > 0] = 0
+                synth_data[ext.mask.astype(bool).sum(axis=1) > goodfrac * npix] = 0
+
+                ext.SLITPROF = synth_data.astype(np.float32)
+
+            # Timestamp and update filename
+            gt.mark_history(ad, primname=self.myself(), keyword=timestamp_key)
+            ad.update_filename(suffix=suffix, strip=True)
+
+        return adinputs
+
+    def normalizeFlat(self, adinputs=None, **params):
+        """
+        Performs the standard normalizeFlat primitive, and then unmasks the
+        regions beyond the knees/shoulders
+        """
+        adinputs = super().normalizeFlat(adinputs, **params)
+        if params["debug_unmask_vignetted"]:
+            self.log.debug("Unmasking vignetted regions in all files")
+            for ad in adinputs:
+                for ext in ad:
+                    ext.mask &= (DQ.max ^ DQ.overlap)
+        return adinputs
+
+    def standardizeWCS(self, adinputs=None, suffix=None):
+        """
+        We need to add a gWCS object to each extension since there are no
+        standard FITS WCS keywords in the headers.
+        """
         log = self.log
         log.debug(gt.log_message("primitive", self.myself(), "starting"))
         timestamp_key = self.timestamp_keys[self.myself()]
 
         for ad in adinputs:
-            rn_kw = ad._keyword_for('read_noise')
-            for index, (ext, read_noise) in enumerate(zip(ad, ad.read_noise())):
-                for desc in ('saturation_level', 'non_linear_level'):
-                    kw = ad._keyword_for(desc)
-                    if kw not in ext.hdr:
-                        log.debug(f"Adding {kw} in the header {ext.id}")
-                        ext.hdr[kw] = (1.e5, "A bogus value added to avoid error")
-
-                # Tidy up timing keywords to make consistent with the FITS
-                # standard and other Gemini instruments. The PHU should have
-                # a date-only DATE-OBS and time-only UTSTART and UTEND.
-                if index == 0:
-                    try:
-                        utstart = datetime.fromisoformat(ext.hdr.get('UTSTART', ''))
-                    except ValueError:
-                        log.warning(f"Cannot parse UTSTART from {ext.id}")
-                    else:
-                        ad.phu['DATE-OBS'] = utstart.date().isoformat()
-                        ad.phu['UTSTART'] = utstart.time().isoformat()
-
-                if index == len(ad) - 1:
-                    try:
-                        utend = datetime.fromisoformat(ext.hdr.get('UTEND', ''))
-                    except ValueError:
-                        log.warning(f"Cannot parse UTEND from {ext.id}")
-                    else:
-                        ad.phu['DATE-OBS'] = utend.date().isoformat()
-                        ad.phu['UTEND'] = utend.time().isoformat()
-
-                ext.hdr[rn_kw] = (read_noise, "Read Noise in electrons")
-
-                shape_str = Section.from_shape(ext.shape).asIRAFsection()
-                ext.hdr[ad._keyword_for('array_section')] = shape_str
-                ext.hdr[ad._keyword_for('data_section')] = shape_str
-                ext.hdr[ad._keyword_for('detector_section')] = shape_str
+            pixscale = ad.pixel_scale().pop()
+            wcs_dict = {"CRVAL1": ad.ra(), "CRVAL2": ad.dec(),
+                        "CTYPE1": "RA---TAN", "CTYPE2": "DEC--TAN",
+                        "CUNIT1": "deg", "CUNIT2": "deg",
+                        "RADESYS": "FK5", "EQUINOX": ad.phu['EQUINOX']}
+            wcs_dict['CRPIX1'] = 1024 - ad.phu['POFFSET'] / pixscale
+            wcs_dict['CRPIX2'] = 1024 - ad.phu['QOFFSET'] / pixscale
+            pa = ad.phu['PA'] * np.pi / 180
+            wcs_dict['CD1_1'] = pixscale * np.cos(pa) / 3600
+            wcs_dict['CD1_2'] = -pixscale * np.sin(pa) / 3600
+            wcs_dict['CD2_1'] = pixscale * np.sin(pa) / 3600
+            wcs_dict['CD2_2'] = pixscale * np.cos(pa) / 3600
+            ad[0].wcs = astrodata.wcs.fitswcs_to_gwcs(fits.Header(wcs_dict), silent=False)
+            self._add_longslit_wcs(ad, pointing="center")
 
             # Timestamp and update filename
             gt.mark_history(ad, primname=self.myself(), keyword=timestamp_key)
-            ad.update_filename(suffix=params["suffix"], strip=True)
-
+            ad.update_filename(suffix=suffix, strip=True)
         return adinputs
 
-    # TODO: remove if we can successfully propagate a gWCS object
-    # Otherwise reinstate!
-    def _standardizeWCS(self, adinputs=None, **params):
-        """No-ops because there are no WCS issues with IGRINS-2"""
-        return adinputs
-
-    def volumeFit(self, adinputs=None, **params):
+    def _calculate_ripples(self, tspek_list, model_fits, first_order=None,
+                           **params):
         """
-        Perform a volume fit to model the wavelength solution in 3D space.
+        This method calculates and returns a 2D array containing the ripple
+        calculated for each spectral order.
 
-        This method fits a polynomial model to the wavelength solution across
-        the detector, taking into account the spatial and spectral dimensions.
-        It uses the results from line fitting to create a comprehensive model
-        of the wavelength solution that varies across the detector.
+        This method can exist for any instrument and is called by the
+        telluricCorrect() primitive if requested. It accepts the full set of
+        parameters passed to that primitive so that the instrument-specific
+        versions can use any of those parameters to control the ripple
+        calculation.
 
-        The method performs the following steps:
-        1. Retrieves line fitting results from the 'LINEFIT' attribute
-        2. Prepares the data for volume fitting
-        3. Fits a polynomial model to the wavelength solution in 3D space
-        4. Stores the resulting coefficients in the 'VOLUMEFIT_COEFFS' attribute
+        The deripple calculation is performed on the telluric spectra after
+        they have been divided by the model fits since this removes the strong
+        absorption features.
+
+        Parameters
+        ----------
+        tspek_list: list of TelluricSpectrum instances
+            The list of spectra to be derippled
+        model_fit: list of astropy.modeling.Model instances
+            The fits to the telluric spectra
+        first_order: int or None
+            The first echelle order in the data
+        params: dict
+            all parameters passed to the telluricCorrect() primitive
 
         Returns
         -------
-        list of AstroData
-            The input list with the first image updated to include the volume
-            fitting coefficients in the 'VOLUMEFIT_COEFFS' attribute.
-
-        Notes
-        -----
-        - This method is typically used after line identification and fitting
-          to create a smooth wavelength solution across the entire detector.
-        - The resulting model can be used to convert between pixel coordinates
-          and wavelengths at any point on the detector.
-        - The polynomial order is determined by the input data and the fitting
-          process.
+        array (norders, 2048):
+            ripple amplitudes
         """
-        log = self.log
-        log.debug(gt.log_message("primitive", self.myself(), "starting"))
-        #timestamp_key = self.timestamp_keys[self.myself()]
-        suffix = params["suffix"]
+        predict = params['deripple_predictor']
+        self.log.stdinfo("Derippling spectra with prediction method="
+                         f"'{predict}'")
+        data = np.full((len(tspek_list), 2048), np.nan, dtype=np.float32)
+        waves = np.empty_like(data)
+        for i, (m, tspek) in enumerate(zip(model_fits, tspek_list)):
+            data[i][tspek.mask==0] = tspek.data[tspek.mask==0]
+            waves[i] = tspek.waves
+            data[i] /= m(waves[i])
 
-        # fn = "./SDCH_20190412_0040_wvl0.fits"
-        # ad = astrodata.open(fn)
-        for ad in adinputs:
-            for ext in ad:
-                tbl_linefit = ext.LINEFIT
-                dft = self._prepareVolumFit(tbl_linefit)
-                dd = dft[dft["badmask"] == 0].reset_index()
-                df = self._volumeFit(dd)
-                ext.VOLUMEFIT_COEFFS = Table.from_pandas(df)
+        deripple_dict = deripple(data, waves, first_order=first_order,
+                                 predict=predict)
+        return deripple_dict['ripple']
 
-            # Timestamp and update filename
-            #gt.mark_history(ad, primname=self.myself(), keyword=timestamp_key)
-            ad.update_filename(suffix=suffix, strip=True)
+    def _fields_overlap(self, ad1, ad2, frac_FOV=1.0):
+        offset = ad1.phu["QOFFSET"] - ad2.phu["QOFFSET"]
+        print(ad1.filename, ad2.filename, offset)
+        return abs(offset) <= 1.0
 
-        return adinputs
+    def _get_linelist(self, wave_model=None, ad=None, *args, **kwargs):
+        """
+        Returns a list of wavelengths of the arc reference lines used by the
+        primitive `determineWavelengthSolution()`, if the user parameter
+        `linelist=None` (i.e., the default list is requested).
 
+        Parameters
+        ----------
+        wave_model : astrooy.modeling.models.Chebyshev1D instance
+            model (with domain) defining the wavelength (range) required
 
-    @staticmethod
-    def _prepareVolumFit(tbl_linefit):
-        # refactor the linefit table to the form usable for the volume fit.
+        Returns
+        -------
+        gempy.library.wavecal.LineList object
+            arc line wavelengths (and optional weights)
+        """
+        lookup_dir = os.path.dirname(import_module('.__init__',
+                                                   self.inst_lookups).__file__)
+        filename = os.path.join(lookup_dir, 'linelist.dat')
+        if 'SKY' in ad.tags:
+            return [wavecal.LineList(os.path.join(lookup_dir, filename))
+                    for filename in ('OH.dat', 'HITRAN.dat')]
+        #t = Table.read(os.path.join(lookup_dir, 'telluric_lines_claude.dat'))
+        return [wavecal.LineList(os.path.join(lookup_dir, 'telluric_lines_claude.dat'))]
 
-        df = tbl_linefit.to_pandas().rename(columns=dict(fitted_pixel="pixel"))
+def _tile_up(ad):
+    xlen = ad[0].shape[1]
+    ylen = sum(ext.shape[0] for ext in ad)
 
-        # we now calculate offset of pixels from the lines at the central slit
-        slit_centers = sorted(df["slit_center"].unique())
-        i_slit_center = len(slit_centers) // 2
-        sc_center = slit_centers[i_slit_center]
+    data = np.zeros((ylen, xlen), dtype=ad[0].data.dtype)
+    try:
+        variance = np.zeros((ylen, xlen), dtype=ad[0].variance.dtype)
+    except AttributeError:
+        variance = None
+    try:
+        mask = np.zeros((ylen, xlen), dtype=ad[0].mask.dtype)
+    except AttributeError:
+        mask = None
 
-        # We populate the "pixel0" column with the pixel value of central slit,
-        # then subtract pixel0 from pixel. FIXME be a better way of doing this?
+    y1 = 0
+    for ext in ad:
+        y2 = y1 + ext.shape[0]
+        data[y1:y2, :] = ext.data
+        if variance is not None:
+            variance[y1:y2, :] = ext.variance
+        if mask is not None:
+            mask[y1:y2, :] = ext.mask
+        y1 = y2
 
-        # FIXME make sure gid is unique regardless of kind
-        dft = df.set_index(["slit_center", "gid"])
-        pixel0 = dft.loc[sc_center, "pixel"]
-
-        # FIXME it coule be better to simply using the numpy operation instead
-        # of reindexing.
-        dft["pixel0"] = pixel0.reindex(dft.index, level=1)
-        # dft["pixel0"] = np.tile(pixel0.values, len(slit_centers)) # FIXME is this safe?
-        dft["offset"] = dft["pixel"] - dft["pixel0"]
-
-        # FILTER_POINTS
-
-        # We will drop outliers from both side.
-        # FIXME Can we simply do the fitting and drop the outliers?
-
-        # index_names = ["kind", "order", "wavelength"]
-        # dfs = df.reset_index().set_index(index_names)[["slit_center", "pixel", "offset"]]
-
-        # ss0 = df.groupby("pixel0")["offset"]
-        ss0 = dft.groupby("gid")["offset"]
-        ss0_std = ss0.std()
-        # ss0_std = ss0.transform(np.std)
-
-        ss = ss0.std()
-        drop = 0.1
-        vmin = np.percentile(ss, 100*drop)
-        vmax = np.percentile(ss, 100*(1 - drop))
-
-        msk = (vmin < ss0_std) & (ss0_std < vmax)
-
-        mskk = msk.reindex(dft.index, level=1)
-        dft.loc[:, "badmask"] = 1
-        dft.loc[mskk, "badmask"] = 0 # mskk.astype(int)
-
-        return dft
-
-    @staticmethod
-    def _volumeFit(dd):
-
-        names = ["pixel", "order", "slit"]
-        orders = [3, 2, 1]
-
-        # because the offset at slit center should be 0, we divide the
-        # offset by slit_pos, and fit the data then multiply by slit_pos.
-
-        cc0 = dd["slit_center"] - 0.5
-
-        msk = abs(cc0) > 0.
-
-        points = dict(zip(names, [dd["pixel0"][msk],
-                                  dd["order"][msk],
-                                  cc0[msk]]))
-
-        scalar = dd["offset"][msk] / cc0[msk]
-
-        poly, params = _volume_poly_fit(points, scalar, orders, names)
-
-        # save
-        out_df = poly.to_pandas(coeffs=params[0])
-        out_df = out_df.reset_index()
-
-        return out_df
-
-    def _stackFrames(self, adinputs, correct_flexure=True):
-        print("#### stackFrames!!")
-        if correct_flexure:
-            exptime = adinputs[0][0].exposure_time()
-            # if exptime >= 20.0:
-
-            # FIXME the code has not been finished.
-            # data_list = estimate_flexure(obsset, data_list, exptime) #Estimate flexure and apply correction
-
-            ad = adinputs[0]
-            ad_sky = self._get_ad_sky(ad)
-            # data_list = estimate_flexure(adinputs, ad_sky, exptime) #Estimate flexure and apply correction
-            adinputs = estimate_flexure(adinputs, ad_sky, exptime)
-
-            # This is to measure the shift of telluric lines
-            # FIXME we skip this for now.
-
-            # if len(data_list) > 1: #Testing detection
-            #     check_telluric_shift(obsset, data_list)
-
-        stacked = self.stackFrames(adinputs)
-        return stacked
-
-
-    def _get_spec1d(self, ad, ad_sky):
-
-        ad_out = astrodata.create(ad.phu)
-
-        # from astrodata.nddata import NDAstroData as NDDataObject
-
-        # from astropy.table import Table
-        fit_results_tbl = ad_sky[0].WVLFIT_RESULTS
-        cards = get_wat_cards(fit_results_tbl)
-        # tbl = Table([[c.image for c in cards]], names=["cards"])
-
-        header = fits.Header(cards)
-
-        hdu = fits.ImageHDU(header=header,
-                            data=np.array(ad[0].SPEC1D["spec"]))
-        ad_out.append(hdu)
-
-        ad_out[0].variance = np.array(ad[0].SPEC1D["variance"])
-        ad_out[0].WAVELENGTHS = np.array(ad[0].SPEC1D["wavelengths"])
-        ad_out[0].SN_PER_RESEL = np.array(ad[0].SPEC1D["sn_per_res_element"])
-
-        return ad_out
-
-    @staticmethod
-    def _has_valid_extensions(ad):
-        """ Check that the AD has a valid number of extensions. """
-
-        # this needs to be updated at appropriate.
-        return len(ad) in [1]
-
-    def _get_ad_flat(self, ad):
-        calreturns = self.caldb.get_calibrations([ad, ad], caltype="processed_flat")
-        for fn, mode in zip(*calreturns):
-            assert mode == "user_cals"  # for now we assume userdb.
-            return astrodata.open(fn)
-
-    def _get_ad_sky(self, ad):
-        calreturns = self.caldb.get_calibrations([ad, ad], caltype="processed_arc")
-        for fn, mode in zip(*calreturns):
-            assert mode == "user_cals"  # for now we assume userdb.
-            return astrodata.open(fn)
-
-   # For FLAT recipes : make_hotpix_mask, make_deadpix_mask
+    ad_tiled = astrodata.create(ad.phu)
+    ad_tiled.append(ad[0].nddata.__class__(
+        data=data, variance=variance, mask=mask)
+    )
+    return ad_tiled

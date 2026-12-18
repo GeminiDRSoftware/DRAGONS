@@ -118,7 +118,7 @@ def test_reduce_dimensionality_2d_to_1d(xdeg, ydeg, replace, ntrials=50):
 @pytest.mark.parametrize("xdeg,ydeg,zdeg,replace",
                          itertools.product(range(1, 4), range(1, 4), range(1, 4), "xyz"))
 def test_reduce_dimensionality_3d_to_2d(xdeg, ydeg, zdeg, replace, ntrials=3):
-    from geminidr.igrins.cheb3d import Chebyshev3D
+    from geminidr.igrins.utils.cheb3d import Chebyshev3D
     rng = np.random.default_rng(10)
     x, y, z = np.mgrid[:101, :101, :101]
     x=x.astype(float).flatten()
