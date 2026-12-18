@@ -2225,8 +2225,8 @@ class Spect(Resample):
                 sigma_it2 = 5
                 fit_it1 = KDTreeFitter(sigma=sigma_it1, k=3,
                                        method='basinhopping',
-                                       maxsig=2*search_rad/sigma_it1)
-                                       #maxsig=5)
+                                       #maxsig=2*search_rad/sigma_it1)
+                                       maxsig=6)
                 fit_it2 = KDTreeFitter(sigma=sigma_it2, k=1,
                                        maxsig=2*search_rad/sigma_it2)
                                        #maxsig=15)
