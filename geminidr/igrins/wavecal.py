@@ -244,13 +244,13 @@ class IGRINSWavecal:
         fitted_lines['order'] = [spec_order] * len(fitted_lines['pixel'])
         return fitted_lines
 
-    def identify_telluric_lines(self, idx, min_snr=3):
+    def identify_telluric_lines(self, idx, buffer=5, min_snr=3):
         log = self.log
         fitted_lines = {'pixel': [], 'wavelength': []}
         spec = self.spectra[idx]
         spec_order = self.first_order + idx
 
-        if (in_order := self.get_lines_in_order(spec.wcs, buffer=5)).sum() == 0:
+        if (in_order := self.get_lines_in_order(spec.wcs, buffer=buffer)).sum() == 0:
             # Nothing to see here
             return fitted_lines
 
@@ -258,7 +258,32 @@ class IGRINSWavecal:
         log.stdinfo(f"Order {spec_order}: Fitting {len(order_waves)} lines")
         pixloc = spec.wcs.invert(order_waves)
         for x, wavelength in zip(pixloc, order_waves):
-            pixel = centroid_frac(-spec.data, peaks=[x], mask=spec.mask, keep_bad=True)[0]
+            _slice = slice(round(x)-4, round(x)+5)
+            fit_it = fitting.TRFLSQFitter()
+            g = models.Gaussian1D(
+                amplitude=spec.data[_slice].min()-spec.data[_slice].max(),
+                mean=x, stddev=1.3)
+            g.amplitude.bounds = (-np.inf, 0)
+            g.mean.bounds = (x - 2, x + 2)
+            m_init = models.Chebyshev1D(
+                degree=1,
+                domain=[self.pixels[_slice].min(), self.pixels[_slice].max()],
+                c0=spec.data[_slice].max()) + g
+            m_final = fit_it(m_init, self.pixels[_slice], spec.data[_slice], maxiter=500)
+            if not fit_it.fit_info.success:
+                continue
+            pixel = m_final.mean_1.value
+            estimated_snr = abs(m_final.amplitude_1.value) / np.sqrt(spec.variance[round(x)])
+            if estimated_snr < min_snr:
+                log.stdinfo(f"Rejecting line at {wavelength:.2f}nm in "
+                            f"order {spec_order} with SNR={estimated_snr:.1f}")
+                continue
+            elif abs(pixel - x) > 1.5:
+                log.stdinfo(f"Rejecting line at {wavelength:.2f}nm in "
+                            f"order {spec_order} due to large pixel shift "
+                            f"({pixel:.2f} vs {x:.2f})")
+                continue
+
             if not np.isnan(pixel):
                 log.debug(f"Adding ({spec_order}, {pixel:.2f}, {wavelength:.2f})"
                           " to fitted line list")
