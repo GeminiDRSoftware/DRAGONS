@@ -2226,7 +2226,10 @@ class Spect(Resample):
                 fit_it1 = KDTreeFitter(sigma=sigma_it1, k=3,
                                        method='basinhopping',
                                        maxsig=2*search_rad/sigma_it1)
-                fit_it2 = KDTreeFitter(sigma=sigma_it2, k=1, maxsig=5)
+                                       #maxsig=5)
+                fit_it2 = KDTreeFitter(sigma=sigma_it2, k=1,
+                                       maxsig=2*search_rad/sigma_it2)
+                                       #maxsig=15)
                 # Fit each edge pair separately to the found "edges"
                 for exp_edge1, exp_edge2 in zip(exp_edges_1, exp_edges_2):
                     expected_center = 0.5 * (exp_edge1 + exp_edge2)
