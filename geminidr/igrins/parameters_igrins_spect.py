@@ -2,7 +2,11 @@ from gempy.library import config
 from astrodata import AstroData
 from geminidr.core import (parameters_generic, parameters_nearIR,
                            parameters_preprocess, parameters_spect,
-                           parameters_telluric)
+                           parameters_standardize, parameters_telluric)
+
+
+class addDQConfig(parameters_nearIR.addDQConfig):
+    pass
 
 
 class cleanReadoutConfig(config.Config):
@@ -217,6 +221,11 @@ class removeObjectsLeaveSkyConfig(config.Config):
     suffix = config.Field("Filename suffix", str, "_noObjects")
     min_set_size = config.RangeField("Minimum number of frames in each position before combining",
                                      int, 1, min=1)
+
+
+class standardizeWCSConfig(parameters_standardize.standardizeWCSConfig):
+    # remove WCS checking
+    pass
 
 
 class telluricCorrectConfig(parameters_telluric.telluricCorrectConfig):

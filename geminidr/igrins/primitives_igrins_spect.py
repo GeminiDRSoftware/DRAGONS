@@ -2,6 +2,7 @@ import os
 from importlib import import_module
 from bisect import bisect_left
 import copy
+from datetime import datetime
 from functools import partial
 import warnings
 
@@ -23,7 +24,7 @@ from gwcs.wcs import WCS as gWCS
 from gwcs import coordinate_frames as cf
 
 import astrodata
-from astrodata import wcs as adwcs
+from astrodata import Section, wcs as adwcs
 from gempy.gemini import gemini_tools as gt
 from gempy.library import astromodels as am, astrotools as at
 from gempy.library.fitting import fit_1D
@@ -58,12 +59,6 @@ class IGRINS2Spect(IGRINS, Telluric, CrossDispersed):
         self.inst_lookups = 'geminidr.igrins.lookups'
         super()._initialize(adinputs, **kwargs)
         self._param_update(parameters_igrins_spect)
-
-    def _get_ad_flat(self, ad):
-        return NotImplementedError("_get_ad_flat not implemented")
-
-    def _get_ad_sky(self, ad):
-        return NotImplementedError("_get_ad_sky not implemented")
 
     def maskReferencePixels(self, adinputs=None, **params):
         """Mask reference pixels as unilluminated."""
@@ -1535,6 +1530,55 @@ class IGRINS2Spect(IGRINS, Telluric, CrossDispersed):
                 for ext in ad:
                     ext.mask &= (DQ.max ^ DQ.overlap)
         return adinputs
+
+    def standardizeInstrumentHeaders(self, adinputs=None, **params):
+        log = self.log
+        log.debug(gt.log_message("primitive", self.myself(), "starting"))
+        timestamp_key = self.timestamp_keys[self.myself()]
+
+        for ad in adinputs:
+            rn_kw = ad._keyword_for('read_noise')
+            for index, (ext, read_noise) in enumerate(zip(ad, ad.read_noise())):
+                for desc in ('saturation_level', 'non_linear_level'):
+                    kw = ad._keyword_for(desc)
+                    if kw not in ext.hdr:
+                        log.debug(f"Adding {kw} in the header {ext.id}")
+                        ext.hdr[kw] = (1.e5, "A bogus value added to avoid error")
+
+                # Tidy up timing keywords to make consistent with the FITS
+                # standard and other Gemini instruments. The PHU should have
+                # a date-only DATE-OBS and time-only UTSTART and UTEND.
+                if index == 0:
+                    try:
+                        utstart = datetime.fromisoformat(ext.hdr.get('UTSTART', ''))
+                    except ValueError:
+                        log.warning(f"Cannot parse UTSTART from {ext.id}")
+                    else:
+                        ad.phu['DATE-OBS'] = utstart.date().isoformat()
+                        ad.phu['UTSTART'] = utstart.time().isoformat()
+
+                if index == len(ad) - 1:
+                    try:
+                        utend = datetime.fromisoformat(ext.hdr.get('UTEND', ''))
+                    except ValueError:
+                        log.warning(f"Cannot parse UTEND from {ext.id}")
+                    else:
+                        ad.phu['DATE-OBS'] = utend.date().isoformat()
+                        ad.phu['UTEND'] = utend.time().isoformat()
+
+                ext.hdr[rn_kw] = (read_noise, "Read Noise in electrons")
+
+                shape_str = Section.from_shape(ext.shape).asIRAFsection()
+                ext.hdr[ad._keyword_for('array_section')] = shape_str
+                ext.hdr[ad._keyword_for('data_section')] = shape_str
+                ext.hdr[ad._keyword_for('detector_section')] = shape_str
+
+            # Timestamp and update filename
+            gt.mark_history(ad, primname=self.myself(), keyword=timestamp_key)
+            ad.update_filename(suffix=params["suffix"], strip=True)
+
+        return adinputs
+
 
     def standardizeWCS(self, adinputs=None, suffix=None):
         """

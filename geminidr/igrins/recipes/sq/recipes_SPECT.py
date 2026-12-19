@@ -44,6 +44,7 @@ def reduceTelluric(p):
     p.transferAttribute(source="2D", attribute="SLITPROF")
     p.extractSpectra()
     p.determineWavelengthSolution()  # from telluric absorption
+    return
     p.fitTelluric()
     p.storeProcessedTelluric()
 
