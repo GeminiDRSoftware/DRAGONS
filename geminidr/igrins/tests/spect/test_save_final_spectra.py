@@ -6,7 +6,7 @@ from numpy.testing import assert_allclose
 import astrodata, gemini_instruments
 from astrodata.testing import ad_compare
 
-from geminidr.igrins.primitives_old import IGRINS2Spect
+from geminidr.igrins.primitives_igrins_spect import IGRINS2Spect
 
 
 INPUT_FILES = [("N20260303S0028_K_slitProfileEstimated.fits", {"processed_arc": "N20260301S0028_K_arc.fits",

@@ -4,7 +4,7 @@ import pytest
 import astrodata, gemini_instruments
 from astrodata.testing import ad_compare
 
-from geminidr.igrins.primitives_old import IGRINS2Spect
+from geminidr.igrins.primitives_igrins_spect import IGRINS2Spect
 
 
 INPUT_FILES = ["N20260303S0028_K_varAdded.fits"]
